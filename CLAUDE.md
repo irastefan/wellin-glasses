@@ -8,5 +8,5 @@ Wellin backend (`foodieai`) for the connector tool `glasses_look`. See `README.m
 - User-facing strings ship in `values` (en), `values-ru` and `values-iw` (he).
 - Secrets (keystore, Meta app id / client token) never go in the repo: `local.properties` or CI secrets.
   The repo is public.
-- Verify: `./gradlew assembleDebug` (CI runs it on every push).
+- Verify: `./gradlew assembleRelease` (CI runs it on every push).
 - Do not put model identifiers in commits, PR titles/bodies, or code comments.

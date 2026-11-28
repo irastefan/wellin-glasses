@@ -330,6 +330,8 @@ class GlassesVisionService : Service() {
       }
       is FrameUploader.Result.Unauthorized -> {
         Log.e(TAG, "upload refused: HTTP ${result.status}")
+        // 401: the token is gone, so the screen offers "Sign in" again. 403 (not an admin) keeps the session.
+        if (result.status == 401) Session.clear(this)
         GlassesState.update { it.copy(lastError = "upload: HTTP ${result.status}") }
         shutdown("auth")
       }
@@ -363,6 +365,7 @@ class GlassesVisionService : Service() {
           }
           is FrameUploader.Poll.Unauthorized -> {
             Log.e(TAG, "poll refused: HTTP ${r.status}")
+            if (r.status == 401) Session.clear(this@GlassesVisionService)
             withContext(Dispatchers.Main) {
               GlassesState.update { it.copy(lastError = "server: HTTP ${r.status}") }
               shutdown("auth")

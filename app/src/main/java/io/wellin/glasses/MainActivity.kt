@@ -49,7 +49,10 @@ class MainActivity : ComponentActivity() {
   private lateinit var remove: Button
 
   private var me: Session.Me? = null
+  /** Connect was pressed and is waiting for Meta AI registration. */
   private var connecting = false
+  /** The DAT camera-permission check or screen is running: never start a second one. */
+  private var permissionInFlight = false
   private var updatingSwitch = false
 
   private val login = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { checkSession() }
@@ -76,6 +79,7 @@ class MainActivity : ComponentActivity() {
             )
         GlassesState.update { it.copy(cameraPermission = if (ok) "granted" else "denied") }
         connecting = false
+        permissionInFlight = false
         render(GlassesState.status.value)
       }
 
@@ -87,7 +91,7 @@ class MainActivity : ComponentActivity() {
               withContext(Dispatchers.IO) {
                 val token = Session.token ?: return@withContext false
                 val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@withContext false
-                val jpeg = FrameJpeg.fromImageBytes(bytes) ?: return@withContext false
+                val jpeg = runCatching { FrameJpeg.fromImageBytes(bytes) }.getOrNull() ?: return@withContext false
                 FrameUploader.upload(BuildConfig.API_BASE_URL, token, jpeg, timeoutMs = 20_000) is FrameUploader.Result.Ok
               }
           if (ok) GlassesState.update { it.copy(lastFrameSentAt = System.currentTimeMillis()) }
@@ -166,10 +170,16 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun maybeContinueAfterRegistration(s: GlassesStatus) {
-    if (connecting && s.registration == "registered" && s.cameraPermission != "granted") requestCameraPermission()
+    if (connecting && s.registration == "registered" && s.cameraPermission != "granted") {
+      connecting = false
+      requestCameraPermission()
+    }
   }
 
   private fun requestCameraPermission() {
+    if (permissionInFlight) return
+    permissionInFlight = true
+    connecting = false
     lifecycleScope.launch {
       val granted =
           Wearables.checkPermissionStatus(DatPermission.CAMERA).fold(
@@ -180,7 +190,7 @@ class MainActivity : ComponentActivity() {
               },
           )
       if (granted) {
-        connecting = false
+        permissionInFlight = false
         GlassesState.update { it.copy(cameraPermission = "granted") }
         return@launch
       }

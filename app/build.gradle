@@ -59,8 +59,10 @@ android {
         debug {
             if (hasEnvSigning) signingConfig signingConfigs.ci
         }
+        // What CI publishes: not debuggable (so `adb run-as` can't read the stored token). Without the CI key
+        // it is signed with the local debug key, so a local `assembleRelease` still installs.
         release {
-            if (hasEnvSigning) signingConfig signingConfigs.ci
+            signingConfig hasEnvSigning ? signingConfigs.ci : signingConfigs.debug
             minifyEnabled false
         }
     }

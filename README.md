@@ -44,9 +44,9 @@ Logs: `adb logcat -s WellinGlasses`.
 
 CI (`.github/workflows/android.yml`) builds every push; `main` publishes
 `https://github.com/irastefan/wellin-glasses/releases/download/latest/wellin-glasses.apk`.
-Signing needs the `ANDROID_KEYSTORE_*` secrets (see the workflow).
+Signing needs the `ANDROID_KEYSTORE_*` secrets (see the workflow); give this app its own key.
 
-Locally: JDK 21 + Android SDK 36, then `./gradlew assembleDebug`. Optional `local.properties`:
+Locally: JDK 21 + Android SDK 36, then `./gradlew assembleDebug` (or `assembleRelease`, what CI publishes). Optional `local.properties`:
 
 ```
 mwdat_application_id=0      # Meta Developer Mode: 0 / 0

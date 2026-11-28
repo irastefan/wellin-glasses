@@ -56,7 +56,7 @@ class LoginActivity : ComponentActivity() {
           override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             if (!request.isForMainFrame) return false
             val url = request.url
-            if (url.scheme == "https" && url.host == siteHost) return false
+            if (isSite(url)) return false
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, url)) }
             return true
           }
@@ -75,6 +75,14 @@ class LoginActivity : ComponentActivity() {
     handler.removeCallbacks(poll)
     web.destroy()
     super.onDestroy()
+  }
+
+  /** The Wellin site itself (with or without www.); http only for a local site set at build time. */
+  private fun isSite(url: Uri): Boolean {
+    val host = url.host ?: return false
+    val sameHost = host == siteHost || host == "www.$siteHost" || "www.$host" == siteHost
+    val scheme = Uri.parse(BuildConfig.SITE_URL).scheme
+    return sameHost && (url.scheme == "https" || url.scheme == scheme)
   }
 
   private fun finishWith(token: String) {

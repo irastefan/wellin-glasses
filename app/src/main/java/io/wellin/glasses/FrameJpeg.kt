@@ -92,7 +92,12 @@ object FrameJpeg {
 
   /** A picture picked from the gallery (the test upload) → upright JPEG, long side at most [MAX_SIDE]. */
   fun fromImageBytes(bytes: ByteArray): ByteArray? {
-    val bitmap = decodeUpright(java.nio.ByteBuffer.wrap(bytes)) ?: return null
+    // A 100+ MP gallery photo would not fit in memory at full size: decode it already shrunk.
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    var sample = 1
+    while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_SIDE) sample *= 2
+    val bitmap = decodeUpright(java.nio.ByteBuffer.wrap(bytes), sample) ?: return null
     val scale = minOf(1f, MAX_SIDE.toFloat() / max(bitmap.width, bitmap.height))
     val scaled =
         if (scale < 1f) Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).roundToInt(), (bitmap.height * scale).roundToInt(), true)
@@ -105,11 +110,11 @@ object FrameJpeg {
   }
 
   /** HEIC from the glasses (and gallery JPEGs) keep their orientation in EXIF, which BitmapFactory ignores (as in the DAT sample). */
-  private fun decodeUpright(data: java.nio.ByteBuffer): Bitmap? {
+  private fun decodeUpright(data: java.nio.ByteBuffer, sampleSize: Int = 1): Bitmap? {
     val buffer = data.duplicate().apply { rewind() }
     val bytes = ByteArray(buffer.remaining())
     buffer.get(bytes)
-    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sampleSize }) ?: return null
     val orientation =
         try {
           ByteArrayInputStream(bytes).use { ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }
