@@ -3,12 +3,17 @@ package io.wellin.glasses
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.View
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
@@ -40,6 +45,8 @@ class MainActivity : ComponentActivity() {
   private lateinit var adminNote: TextView
   private lateinit var state: TextView
   private lateinit var times: TextView
+  private lateinit var photo: ImageView
+  private var shownPhoto: ByteArray? = null
   private lateinit var stopped: TextView
   private lateinit var error: TextView
   private lateinit var connect: Button
@@ -92,9 +99,10 @@ class MainActivity : ComponentActivity() {
                 val token = Session.token ?: return@withContext false
                 val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@withContext false
                 val jpeg = runCatching { FrameJpeg.fromImageBytes(bytes) }.getOrNull() ?: return@withContext false
-                FrameUploader.upload(BuildConfig.API_BASE_URL, token, jpeg, timeoutMs = 20_000) is FrameUploader.Result.Ok
+                val sent = FrameUploader.upload(BuildConfig.API_BASE_URL, token, jpeg, timeoutMs = 20_000) is FrameUploader.Result.Ok
+                if (sent) GlassesState.update { it.copy(lastFrameSentAt = System.currentTimeMillis(), lastPhoto = jpeg) }
+                sent
               }
-          if (ok) GlassesState.update { it.copy(lastFrameSentAt = System.currentTimeMillis()) }
           toast(if (ok) R.string.test_uploaded else R.string.test_upload_error)
         }
       }
@@ -169,7 +177,17 @@ class MainActivity : ComponentActivity() {
     requestCameraPermission()
   }
 
+  /** After a restart the DAT camera permission is "unknown": read it quietly so "Connect glasses" hides itself. */
+  private var permissionChecked = false
+
   private fun maybeContinueAfterRegistration(s: GlassesStatus) {
+    if (!connecting && !permissionChecked && s.registration == "registered" && s.cameraPermission == "unknown") {
+      permissionChecked = true
+      lifecycleScope.launch {
+        val granted = Wearables.checkPermissionStatus(DatPermission.CAMERA).fold(onSuccess = { it == PermissionStatus.Granted }, onFailure = { _, _ -> false })
+        if (granted) GlassesState.update { it.copy(cameraPermission = "granted") }
+      }
+    }
     if (connecting && s.registration == "registered" && s.cameraPermission != "granted") {
       connecting = false
       requestCameraPermission()
@@ -252,6 +270,13 @@ class MainActivity : ComponentActivity() {
     times.text =
         getString(R.string.last_frame, ago(s.lastFrameSentAt, now)) +
             (s.lastLookAt?.let { " · " + getString(R.string.last_look, ago(it, now)) } ?: "")
+    // The last photo, decoded only when it changes.
+    if (s.lastPhoto !== shownPhoto) {
+      shownPhoto = s.lastPhoto
+      val bitmap = s.lastPhoto?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+      photo.setImageBitmap(bitmap)
+      photo.visibility = if (bitmap == null) View.GONE else View.VISIBLE
+    }
     val stopText =
         if (!s.visionOn && s.stopReason != null && s.stopReason != "user")
             getString(
@@ -283,63 +308,145 @@ class MainActivity : ComponentActivity() {
     return if (sec < 60) getString(R.string.seconds_ago, sec.toInt()) else getString(R.string.minutes_ago, (sec / 60).toInt())
   }
 
+  // Wellin's dark palette (smart-food-plan shared/theme/tokens.ts).
+  private object Ui {
+    const val BG = 0xFF0D1117.toInt()
+    const val CARD = 0xFF11161D.toInt()
+    const val LINE = 0x17FFFFFF
+    const val TEXT = 0xFFE8EEF5.toInt()
+    const val MUTED = 0xFF8A97A8.toInt()
+    const val FAINT = 0xFF5D6B7D.toInt()
+    const val GREEN = 0xFF12B483.toInt()
+    const val GREEN_BRIGHT = 0xFF3DDC97.toInt()
+    const val GREEN_DEEP = 0xFF0E8F6A.toInt()
+    const val GREEN_INK = 0xFF063B2E.toInt()
+    const val ROSE = 0xFFC98AA4.toInt()
+  }
+
   private fun buildLayout(): View {
-    val pad = dp(20)
+    window.statusBarColor = Ui.GREEN_INK
+    window.navigationBarColor = Ui.BG
     val root = LinearLayout(this).apply {
       orientation = LinearLayout.VERTICAL
-      setPadding(pad, pad, pad, pad)
+      setBackgroundColor(Ui.BG)
+      setPadding(dp(16), dp(16), dp(16), dp(24))
     }
-    fun text(size: Float = 15f, bold: Boolean = false) =
-        TextView(this).apply {
-          textSize = size
-          if (bold) setTypeface(typeface, Typeface.BOLD)
-          setPadding(0, dp(4), 0, dp(4))
-        }.also { root.addView(it) }
-    fun button(label: Int, onClick: () -> Unit) =
-        Button(this).apply {
-          setText(label)
-          setOnClickListener { onClick() }
-        }.also { root.addView(it) }
-    fun gap() = root.addView(View(this), LinearLayout.LayoutParams(1, dp(16)))
 
-    text(22f, bold = true).setText(R.string.app_name)
-    text(13f).setText(R.string.intro)
-    gap()
-    account = text()
-    signIn = button(R.string.sign_in) { login.launch(Intent(this, LoginActivity::class.java)) }
-    signOut = button(R.string.sign_out) { signOut() }
-    adminNote = text(13f).apply { setText(R.string.admin_only) }
-    gap()
-    text(17f, bold = true).setText(R.string.vision_title)
-    text(13f).setText(R.string.vision_hint)
-    connect = button(R.string.connect) { connect() }
-    vision = Switch(this).apply {
-      setText(R.string.vision_switch)
-      textSize = 16f
-      setPadding(0, dp(8), 0, dp(8))
-      setOnCheckedChangeListener { _, on -> if (!updatingSwitch) setVision(on) }
-    }.also { root.addView(it) }
-    shoot = button(R.string.shoot) { GlassesVisionService.shoot(this) }
-    state = text()
-    times = text(13f)
-    stopped = text(13f)
-    error = text(12f)
-    gap()
-    text(17f, bold = true).setText(R.string.test_title)
-    text(13f).setText(R.string.test_hint)
-    upload = button(R.string.test_upload) { pickPhoto.launch("image/*") }
-    remove = button(R.string.test_remove) {
-      lifecycleScope.launch {
-        val token = Session.token ?: return@launch
-        val ok = withContext(Dispatchers.IO) { FrameUploader.remove(BuildConfig.API_BASE_URL, token, timeoutMs = 10_000) }
-        toast(if (ok) R.string.test_removed else R.string.generic_error)
+    fun rounded(fill: Int, radius: Int, stroke: Int? = null) =
+        GradientDrawable().apply {
+          setColor(fill)
+          cornerRadius = dp(radius).toFloat()
+          stroke?.let { setStroke(dp(1), it) }
+        }
+    fun lp(top: Int = 0) =
+        LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(top) }
+    fun LinearLayout.text(size: Float, color: Int = Ui.TEXT, bold: Boolean = false, top: Int = 0) =
+        TextView(this@MainActivity).apply {
+          textSize = size
+          setTextColor(color)
+          setLineSpacing(0f, 1.15f)
+          if (bold) setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL), Typeface.BOLD)
+        }.also { addView(it, lp(top)) }
+    fun card(): LinearLayout =
+        LinearLayout(this).apply {
+          orientation = LinearLayout.VERTICAL
+          background = rounded(Ui.CARD, 20, Ui.LINE)
+          setPadding(dp(18), dp(18), dp(18), dp(18))
+        }.also { root.addView(it, lp(top = 14)) }
+    /** Filled green (main action) or outlined (secondary); [danger] = rose text. */
+    fun LinearLayout.button(label: Int, filled: Boolean = false, danger: Boolean = false, onClick: () -> Unit) =
+        Button(this@MainActivity).apply {
+          setText(label)
+          isAllCaps = false
+          textSize = 15f
+          stateListAnimator = null
+          minHeight = dp(50)
+          setTextColor(
+              ColorStateList(
+                  arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+                  intArrayOf(Ui.FAINT, if (filled) Ui.GREEN_INK else if (danger) Ui.ROSE else Ui.GREEN_BRIGHT)))
+          background =
+              if (filled) rounded(Ui.GREEN, 14)
+              else rounded(Color.TRANSPARENT, 14, if (danger) 0x55C98AA4 else 0x663DDC97)
+          setOnClickListener { onClick() }
+        }.also { addView(it, lp(top = 12)) }
+
+    // Header: the Wellin green gradient.
+    LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      background =
+          GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Ui.GREEN_DEEP, Ui.GREEN_INK)).apply {
+            cornerRadius = dp(24).toFloat()
+          }
+      setPadding(dp(20), dp(22), dp(20), dp(22))
+      text(13f, color = 0xCCE8FFF5.toInt(), bold = true).setText(R.string.brand_eyebrow)
+      text(26f, color = Color.WHITE, bold = true, top = 4).setText(R.string.app_name)
+      text(14f, color = 0xD9E8FFF5.toInt(), top = 10).setText(R.string.intro)
+    }.also { root.addView(it, lp()) }
+
+    // Account
+    card().apply {
+      text(12f, color = Ui.MUTED, bold = true).setText(R.string.account_title)
+      account = text(16f, top = 6)
+      adminNote = text(13f, color = Ui.ROSE, top = 8).apply { setText(R.string.admin_only) }
+      signIn = button(R.string.sign_in, filled = true) { login.launch(Intent(this@MainActivity, LoginActivity::class.java)) }
+      signOut = button(R.string.sign_out, danger = true) { signOut() }
+    }
+
+    // Vision
+    card().apply {
+      text(18f, bold = true).setText(R.string.vision_title)
+      text(13f, color = Ui.MUTED, top = 6).setText(R.string.vision_hint)
+      state = text(15f, color = Ui.GREEN_BRIGHT, bold = true, top = 14)
+      times = text(13f, color = Ui.MUTED, top = 4)
+      vision = Switch(this@MainActivity).apply {
+        setText(R.string.vision_switch)
+        textSize = 17f
+        setTextColor(Ui.TEXT)
+        thumbTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(Ui.GREEN_BRIGHT, Ui.MUTED))
+        trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(Ui.GREEN_DEEP, Ui.FAINT))
+        setPadding(dp(16), dp(10), dp(12), dp(10))
+        background = rounded(0x0AFFFFFF, 14)
+        setOnCheckedChangeListener { _, on -> if (!updatingSwitch) setVision(on) }
+      }.also { addView(it, lp(top = 14)) }
+      shoot = button(R.string.shoot, filled = true) { GlassesVisionService.shoot(this@MainActivity) }
+      connect = button(R.string.connect) { connect() }
+      photo = ImageView(this@MainActivity).apply {
+        adjustViewBounds = true
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        contentDescription = getString(R.string.last_photo_description)
+        clipToOutline = true
+        background = rounded(Ui.BG, 16)
+        visibility = View.GONE
+      }.also { addView(it, lp(top = 14)) }
+      stopped = text(13f, color = Ui.ROSE, top = 10)
+      error = text(12f, color = Ui.FAINT, top = 6)
+    }
+
+    // Test photo
+    card().apply {
+      text(18f, bold = true).setText(R.string.test_title)
+      text(13f, color = Ui.MUTED, top = 6).setText(R.string.test_hint)
+      upload = button(R.string.test_upload) { pickPhoto.launch("image/*") }
+      remove = button(R.string.test_remove, danger = true) {
+        lifecycleScope.launch {
+          val token = Session.token ?: return@launch
+          val ok = withContext(Dispatchers.IO) { FrameUploader.remove(BuildConfig.API_BASE_URL, token, timeoutMs = 10_000) }
+          if (ok) GlassesState.update { it.copy(lastPhoto = null, lastFrameSentAt = null) }
+          toast(if (ok) R.string.test_removed else R.string.generic_error)
+        }
       }
     }
-    gap()
-    text(11f).text = getString(R.string.version, BuildConfig.VERSION_NAME)
+
+    root.text(11f, color = Ui.FAINT, top = 18).apply {
+      text = getString(R.string.version, BuildConfig.VERSION_NAME)
+      gravity = android.view.Gravity.CENTER_HORIZONTAL
+    }
 
     return ScrollView(this).apply {
+      setBackgroundColor(Ui.BG)
       fitsSystemWindows = true
+      isVerticalScrollBarEnabled = false
       addView(root)
     }
   }

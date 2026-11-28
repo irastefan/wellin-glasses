@@ -32,6 +32,8 @@ data class GlassesStatus(
     val sessionState: String? = null,
     val streamState: String? = null,
     val lastFrameSentAt: Long? = null,
+    /** The last photo sent (JPEG), shown on the screen. Memory only: gone when the app process ends. */
+    val lastPhoto: ByteArray? = null,
     val lastLookAt: Long? = null,
     val lastError: String? = null,
     /** Why vision last stopped: user / idle / auth / error. */

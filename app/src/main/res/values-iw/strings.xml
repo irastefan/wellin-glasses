@@ -43,4 +43,7 @@
     <string name="glasses_notification_text">מצלם כשלוחצים על הכפתור או כשמבקשים מ־Claude להסתכל</string>
     <string name="glasses_notification_shoot">צילום</string>
     <string name="glasses_notification_stop">כיבוי</string>
+    <string name="last_photo_description">התמונה האחרונה שנשלחה ל־Wellin</string>
+    <string name="brand_eyebrow">WELLIN · בדיקה</string>
+    <string name="account_title">חשבון</string>
 </resources>

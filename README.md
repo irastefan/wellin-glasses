@@ -19,6 +19,7 @@ and the same connector** as the main app; nothing in the backend is specific to 
   one: the service polls `GET /v1/connector/glasses/frame/request` every ~2 s. The photo (JPEG, long side
   1280, q80) goes to `POST /v1/connector/glasses/frame`. It turns itself off after 15 minutes without a
   look or a photo.
+- **Last photo**: the screen shows the last photo sent (kept in memory only).
 - **Test photo**: send a gallery photo as if the glasses took it; "Delete" calls
   `DELETE /v1/connector/glasses/frame`.
 

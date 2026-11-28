@@ -43,4 +43,7 @@
     <string name="glasses_notification_text">Снимет фото по кнопке или когда вы попросите Claude посмотреть</string>
     <string name="glasses_notification_shoot">Снять</string>
     <string name="glasses_notification_stop">Выключить</string>
+    <string name="last_photo_description">Последнее фото, отправленное в Wellin</string>
+    <string name="brand_eyebrow">WELLIN · ТЕСТ</string>
+    <string name="account_title">АККАУНТ</string>
 </resources>
