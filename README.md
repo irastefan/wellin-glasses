@@ -1,0 +1,58 @@
+# Wellin Glasses
+
+A small test Android app: Ray-Ban Meta glasses take a photo for your [Wellin](https://wellin.io) account,
+and Claude or ChatGPT sees it through the Wellin connector tool `glasses_look`.
+
+It was split out of the main Wellin app (`smart-food-plan/web-mui`, card W-105) so the main app carries
+no Meta SDK, Bluetooth or foreground-service permissions. It uses the **same backend, the same account
+and the same connector** as the main app; nothing in the backend is specific to this app.
+
+## How it works
+
+- **Sign-in**: the normal Wellin sign-in page (email + code) in a WebView. When the page stores its
+  access token, the app keeps it in private preferences and wipes the WebView storage. On every start it
+  refreshes the token (`POST /v1/auth/refresh`) and reads `/v1/me`. "Sign out" forgets it.
+- **Connect glasses**: Android Bluetooth / notification permissions → Meta Wearables DAT init → Meta AI
+  registration (returns via `wellinglasses://`) → the DAT camera permission (asked in Meta AI).
+- **Vision**: a `connectedDevice` foreground service keeps a DAT session open but films nothing. A photo
+  is taken when you press "Take photo" (in the app or the notification) or when `glasses_look` asks for
+  one: the service polls `GET /v1/connector/glasses/frame/request` every ~2 s. The photo (JPEG, long side
+  1280, q80) goes to `POST /v1/connector/glasses/frame`. It turns itself off after 15 minutes without a
+  look or a photo.
+- **Test photo**: send a gallery photo as if the glasses took it; "Delete" calls
+  `DELETE /v1/connector/glasses/frame`.
+
+The glasses endpoints are **admins only** for now (`AdminGuard` in foodieai), like `glasses_look`.
+Backend and connector docs: `wellin-docs/ai-architecture/connector.md` → "Glasses vision".
+
+## Code
+
+`app/src/main/java/io/wellin/glasses/`
+
+| File | What |
+| --- | --- |
+| `MainActivity.kt` | The one screen: account, Connect, Vision switch, Take photo, test photo |
+| `LoginActivity.kt` | Wellin sign-in in a WebView, takes the token |
+| `Session.kt` | Token storage, refresh, `/v1/me` |
+| `GlassesState.kt` | DAT init, registration and device state (`StateFlow`) |
+| `GlassesVisionService.kt` | The foreground service: session, polling, one photo on request |
+| `FrameUploader.kt` / `FrameJpeg.kt` | HTTP calls; photo → upright JPEG |
+
+Logs: `adb logcat -s WellinGlasses`.
+
+## Build
+
+CI (`.github/workflows/android.yml`) builds every push; `main` publishes
+`https://github.com/irastefan/wellin-glasses/releases/download/latest/wellin-glasses.apk`.
+Signing needs the `ANDROID_KEYSTORE_*` secrets (see the workflow).
+
+Locally: JDK 21 + Android SDK 36, then `./gradlew assembleDebug`. Optional `local.properties`:
+
+```
+mwdat_application_id=0      # Meta Developer Mode: 0 / 0
+mwdat_client_token=0
+api_base_url=https://api.wellin.io
+site_url=https://wellin.io
+```
+
+Meta Developer Mode must be on in the Meta AI app for the `0 / 0` ids.
