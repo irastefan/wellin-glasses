@@ -1,0 +1,86 @@
+# Builds the APK so nobody has to build it on a laptop.
+#
+# - Pull request / any branch push: builds the APK to prove it still builds; the APK is attached to the run.
+# - Push to main (or by hand on main): also publishes it to the rolling `latest` release, so the phone
+#   always downloads from the same link:
+#   https://github.com/irastefan/wellin-glasses/releases/download/latest/wellin-glasses.apk
+#
+# Signing (so each new APK installs over the previous one) comes from repository secrets, the same
+# names as in smart-food-plan (the same key can be reused):
+#   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD (optional)
+# Optional, only outside Meta Developer Mode: MWDAT_APPLICATION_ID, MWDAT_CLIENT_TOKEN.
+# Without the keystore the APK is signed with the runner's throwaway debug key and main does not publish.
+name: Android APK
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      WELLIN_BUILD_LABEL: ci-${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Restore the signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/wellin.keystore"
+            echo "WELLIN_KEYSTORE_FILE=$RUNNER_TEMP/wellin.keystore" >> "$GITHUB_ENV"
+            echo "Signing with the repository key."
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set: the APK is signed with a throwaway debug key and will not install over an existing app."
+          fi
+
+      - name: Build APK
+        env:
+          WELLIN_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          WELLIN_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          WELLIN_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          MWDAT_APPLICATION_ID: ${{ secrets.MWDAT_APPLICATION_ID }}
+          MWDAT_CLIENT_TOKEN: ${{ secrets.MWDAT_CLIENT_TOKEN }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/wellin-glasses.apk"
+          ls -l "$RUNNER_TEMP/wellin-glasses.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wellin-glasses-apk-${{ github.run_number }}
+          path: ${{ runner.temp }}/wellin-glasses.apk
+          retention-days: 14
+
+      - name: Publish to the latest release
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$WELLIN_KEYSTORE_FILE" ]; then
+            echo "::error::Not publishing: set the ANDROID_KEYSTORE_* secrets so the APK installs over the existing app."
+            exit 1
+          fi
+          gh release delete latest --yes --cleanup-tag 2>/dev/null || true
+          gh release create latest "$RUNNER_TEMP/wellin-glasses.apk" \
+            --target "$GITHUB_SHA" \
+            --title "Wellin Glasses — build ${{ github.run_number }}" \
+            --notes "Built from ${GITHUB_SHA::7} on $(date -u '+%Y-%m-%d %H:%M UTC')." \
+            --latest

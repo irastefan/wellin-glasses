@@ -1,0 +1,19 @@
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        // Meta Wearables Device Access Toolkit (mwdat-*) is on Maven Central.
+        mavenCentral()
+    }
+}
+
+rootProject.name = "wellin-glasses"
+include ':app'

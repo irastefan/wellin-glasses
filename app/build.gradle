@@ -1,0 +1,83 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+// Meta Wearables DAT app id / client token. Developer Mode uses 0 / 0; real values go in local.properties
+// (not committed) or the CI environment, never in the repo.
+def localProps = new Properties()
+def localPropsFile = rootProject.file('local.properties')
+if (localPropsFile.exists()) localPropsFile.withInputStream { localProps.load(it) }
+def mwdatAppId = System.getenv('MWDAT_APPLICATION_ID') ?: localProps.getProperty('mwdat_application_id', '0')
+def mwdatClientToken = System.getenv('MWDAT_CLIENT_TOKEN') ?: localProps.getProperty('mwdat_client_token', '0')
+
+// The Wellin backend and site: the same ones as the main app. Override for a local backend with
+// WELLIN_API_BASE_URL / WELLIN_SITE_URL (or api_base_url / site_url in local.properties).
+def apiBaseUrl = System.getenv('WELLIN_API_BASE_URL') ?: localProps.getProperty('api_base_url', 'https://api.wellin.io')
+def siteUrl = System.getenv('WELLIN_SITE_URL') ?: localProps.getProperty('site_url', 'https://wellin.io')
+
+// CI signs with a keystore from repository secrets so every APK installs over the previous one.
+def envKeystore = System.getenv('WELLIN_KEYSTORE_FILE')
+def hasEnvSigning = envKeystore && file(envKeystore).exists()
+
+// versionCode must grow with every build: minutes since 2026-01-01 (the main app's clock).
+def buildMinutes = (int) ((System.currentTimeMillis() / 60000L) - 29453760L)
+def buildLabel = System.getenv('WELLIN_BUILD_LABEL') ?: 'local'
+
+android {
+    namespace 'io.wellin.glasses'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'io.wellin.glasses'
+        // Meta Wearables DAT needs Android 10+.
+        minSdk 29
+        targetSdk 36
+        versionCode buildMinutes
+        versionName "0.1.${buildMinutes} (${buildLabel})"
+        manifestPlaceholders = [mwdat_application_id: mwdatAppId, mwdat_client_token: mwdatClientToken]
+        buildConfigField 'String', 'API_BASE_URL', "\"${apiBaseUrl}\""
+        buildConfigField 'String', 'SITE_URL', "\"${siteUrl}\""
+        // Real phones only: drops the x86 copies of the DAT native libraries.
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
+    }
+
+    buildFeatures { buildConfig true }
+
+    signingConfigs {
+        if (hasEnvSigning) {
+            ci {
+                storeFile file(envKeystore)
+                storePassword System.getenv('WELLIN_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('WELLIN_KEY_ALIAS')
+                keyPassword System.getenv('WELLIN_KEY_PASSWORD') ?: System.getenv('WELLIN_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            if (hasEnvSigning) signingConfig signingConfigs.ci
+        }
+        release {
+            if (hasEnvSigning) signingConfig signingConfigs.ci
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
+    }
+    kotlinOptions { jvmTarget = '21' }
+}
+
+dependencies {
+    implementation 'com.meta.wearable:mwdat-core:1.1.0'
+    implementation 'com.meta.wearable:mwdat-camera:1.1.0'
+    implementation 'androidx.core:core-ktx:1.17.0'
+    implementation 'androidx.activity:activity-ktx:1.11.0'
+    implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.10.0'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0'
+    implementation 'androidx.exifinterface:exifinterface:1.4.2'
+}

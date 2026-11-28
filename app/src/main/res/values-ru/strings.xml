@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Wellin Очки</string>
+    <string name="intro">Маленькое тестовое приложение: очки Meta снимают фото для вашего аккаунта Wellin, а Claude или ChatGPT видят его через коннектор Wellin (glasses_look). Аккаунт тот же, что в основном приложении Wellin.</string>
+    <string name="account_signed_out">Вы не вошли.</string>
+    <string name="account_signed_in">Вход выполнен: %1$s</string>
+    <string name="account_checking">Вход выполнен. Проверяю аккаунт…</string>
+    <string name="sign_in">Войти в Wellin</string>
+    <string name="sign_out">Выйти</string>
+    <string name="admin_only">Зрение через очки пока только для админов: с этого аккаунта сервер фото не примет.</string>
+    <string name="vision_title">Зрение (камера очков)</string>
+    <string name="vision_hint">Когда зрение включено, очки на связи, но ничего не снимают. Фото делается по кнопке «Снять» (здесь или в уведомлении) или когда вы просите Claude посмотреть (glasses_look). Выключается само, если 15 минут не было ни запросов, ни фото.</string>
+    <string name="connect">Подключить очки</string>
+    <string name="connect_error">Не удалось подключить очки. Проверьте Meta AI и Bluetooth.</string>
+    <string name="vision_switch">Зрение</string>
+    <string name="start_error">Зрение не включилось: сначала войдите.</string>
+    <string name="shoot">Снять</string>
+    <string name="state_starting">Зрение включено: подключаемся к очкам…</string>
+    <string name="state_ready">Зрение включено: жду кнопку или запрос Claude.</string>
+    <string name="state_capturing">Снимаю…</string>
+    <string name="state_not_registered">Очки ещё не подключены к этому приложению.</string>
+    <string name="state_connected">Очки подключены.</string>
+    <string name="state_not_connected">Очки недоступны. Наденьте и разложите их.</string>
+    <string name="last_frame">Последнее фото: %1$s</string>
+    <string name="last_look">Claude смотрел %1$s</string>
+    <string name="never">ещё не было</string>
+    <string name="seconds_ago">%1$d с назад</string>
+    <string name="minutes_ago">%1$d мин назад</string>
+    <string name="stopped_idle">Зрение выключилось: 15 минут не было ни запросов, ни фото.</string>
+    <string name="stopped_auth">Зрение выключилось: сервер не принял фото. Войдите заново (только для админов).</string>
+    <string name="stopped_error">Зрение выключилось из-за ошибки.</string>
+    <string name="test_title">Тестовое фото</string>
+    <string name="test_hint">Очков под рукой нет? Отправьте фото из галереи, как будто его сняли очки, и попросите Claude «посмотри через очки». Хранится только последнее фото, не дольше часа.</string>
+    <string name="test_upload">Отправить фото из галереи</string>
+    <string name="test_remove">Удалить последнее фото</string>
+    <string name="test_uploaded">Фото отправлено</string>
+    <string name="test_upload_error">Фото не отправилось.</string>
+    <string name="test_removed">Фото удалено</string>
+    <string name="generic_error">Что-то пошло не так. Попробуйте ещё раз.</string>
+    <string name="version">Версия %1$s</string>
+    <string name="glasses_channel_name">Зрение через очки</string>
+    <string name="glasses_notification_title">Зрение включено</string>
+    <string name="glasses_notification_text">Снимет фото по кнопке или когда вы попросите Claude посмотреть</string>
+    <string name="glasses_notification_shoot">Снять</string>
+    <string name="glasses_notification_stop">Выключить</string>
+</resources>
