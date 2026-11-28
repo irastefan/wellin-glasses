@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Wellin Glasses</string>
+    <string name="intro">A small test app: the Meta glasses take a photo for your Wellin account, and Claude or ChatGPT sees it through the Wellin connector (glasses_look). Same account as the main Wellin app.</string>
+    <string name="account_signed_out">Not signed in.</string>
+    <string name="account_signed_in">Signed in as %1$s</string>
+    <string name="account_checking">Signed in. Checking the account…</string>
+    <string name="sign_in">Sign in to Wellin</string>
+    <string name="sign_out">Sign out</string>
+    <string name="admin_only">Glasses vision is for admins only for now: the server will refuse photos from this account.</string>
+    <string name="vision_title">Vision (glasses camera)</string>
+    <string name="vision_hint">With Vision on, the glasses stay connected but film nothing. They take a photo when you press \"Take photo\" (here or in the notification) or when you ask Claude to look (glasses_look). Turns itself off after 15 minutes without a look or a photo.</string>
+    <string name="connect">Connect glasses</string>
+    <string name="connect_error">The glasses could not be connected. Check Meta AI and Bluetooth.</string>
+    <string name="vision_switch">Vision</string>
+    <string name="start_error">Vision did not start: sign in first.</string>
+    <string name="shoot">Take photo</string>
+    <string name="state_starting">Vision is on: connecting to the glasses…</string>
+    <string name="state_ready">Vision is on: waiting for a button press or Claude\'s request.</string>
+    <string name="state_capturing">Taking a photo…</string>
+    <string name="state_not_registered">The glasses are not connected to this app yet.</string>
+    <string name="state_connected">Glasses connected.</string>
+    <string name="state_not_connected">Glasses are not reachable. Put them on and unfold them.</string>
+    <string name="last_frame">Last photo: %1$s</string>
+    <string name="last_look">Claude looked %1$s</string>
+    <string name="never">none yet</string>
+    <string name="seconds_ago">%1$d s ago</string>
+    <string name="minutes_ago">%1$d min ago</string>
+    <string name="stopped_idle">Vision turned off: no look or photo for 15 minutes.</string>
+    <string name="stopped_auth">Vision turned off: the server refused the photos. Sign in again (admins only).</string>
+    <string name="stopped_error">Vision turned off because of an error.</string>
+    <string name="test_title">Test photo</string>
+    <string name="test_hint">No glasses at hand? Send a photo from the gallery as if the glasses took it, then ask Claude \"look through the glasses\". Only the last photo is kept, for at most an hour.</string>
+    <string name="test_upload">Send a photo from the gallery</string>
+    <string name="test_remove">Delete the last photo</string>
+    <string name="test_uploaded">Photo sent</string>
+    <string name="test_upload_error">The photo was not sent.</string>
+    <string name="test_removed">Photo deleted</string>
+    <string name="generic_error">Something went wrong. Try again.</string>
+    <string name="version">Version %1$s</string>
+    <string name="glasses_channel_name">Glasses vision</string>
+    <string name="glasses_notification_title">Vision is on</string>
+    <string name="glasses_notification_text">Takes a photo when you press the button or ask Claude to look</string>
+    <string name="glasses_notification_shoot">Take photo</string>
+    <string name="glasses_notification_stop">Turn off</string>
+</resources>

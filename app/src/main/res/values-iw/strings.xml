@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Wellin משקפיים</string>
+    <string name="intro">אפליקציית בדיקה קטנה: משקפי Meta מצלמים תמונה לחשבון Wellin שלכם, ו־Claude או ChatGPT רואים אותה דרך המחבר של Wellin‏ (glasses_look). אותו חשבון כמו באפליקציית Wellin הראשית.</string>
+    <string name="account_signed_out">לא מחוברים.</string>
+    <string name="account_signed_in">מחוברים בתור %1$s</string>
+    <string name="account_checking">מחוברים. בודקים את החשבון…</string>
+    <string name="sign_in">התחברות ל־Wellin</string>
+    <string name="sign_out">התנתקות</string>
+    <string name="admin_only">הראייה דרך המשקפיים זמינה כרגע רק למנהלים: השרת לא יקבל תמונות מהחשבון הזה.</string>
+    <string name="vision_title">ראייה (מצלמת המשקפיים)</string>
+    <string name="vision_hint">כשהראייה פעילה, המשקפיים מחוברים אבל לא מצלמים. הם מצלמים כשלוחצים \"צילום\" (כאן או בהתראה) או כשמבקשים מ־Claude להסתכל (glasses_look). נכבית לבד אחרי 15 דקות בלי בקשה או צילום.</string>
+    <string name="connect">חיבור המשקפיים</string>
+    <string name="connect_error">לא הצלחנו לחבר את המשקפיים. בדקו את Meta AI ואת ה־Bluetooth.</string>
+    <string name="vision_switch">ראייה</string>
+    <string name="start_error">הראייה לא הופעלה: התחברו קודם.</string>
+    <string name="shoot">צילום</string>
+    <string name="state_starting">הראייה פעילה: מתחברים למשקפיים…</string>
+    <string name="state_ready">הראייה פעילה: ממתינים ללחיצה או לבקשה של Claude.</string>
+    <string name="state_capturing">מצלמים…</string>
+    <string name="state_not_registered">המשקפיים עדיין לא מחוברים לאפליקציה הזו.</string>
+    <string name="state_connected">המשקפיים מחוברים.</string>
+    <string name="state_not_connected">המשקפיים לא זמינים. הרכיבו ופתחו אותם.</string>
+    <string name="last_frame">צילום אחרון: %1$s</string>
+    <string name="last_look">Claude הסתכל %1$s</string>
+    <string name="never">עדיין אין</string>
+    <string name="seconds_ago">לפני %1$d שנ׳</string>
+    <string name="minutes_ago">לפני %1$d דק׳</string>
+    <string name="stopped_idle">הראייה כבתה: 15 דקות בלי בקשה או צילום.</string>
+    <string name="stopped_auth">הראייה כבתה: השרת דחה את התמונות. התחברו מחדש (למנהלים בלבד).</string>
+    <string name="stopped_error">הראייה כבתה בגלל שגיאה.</string>
+    <string name="test_title">תמונת בדיקה</string>
+    <string name="test_hint">אין משקפיים בהישג יד? שלחו תמונה מהגלריה כאילו המשקפיים צילמו אותה, ובקשו מ־Claude \"תסתכל דרך המשקפיים\". נשמרת רק התמונה האחרונה, לכל היותר שעה.</string>
+    <string name="test_upload">שליחת תמונה מהגלריה</string>
+    <string name="test_remove">מחיקת התמונה האחרונה</string>
+    <string name="test_uploaded">התמונה נשלחה</string>
+    <string name="test_upload_error">התמונה לא נשלחה.</string>
+    <string name="test_removed">התמונה נמחקה</string>
+    <string name="generic_error">משהו השתבש. נסו שוב.</string>
+    <string name="version">גרסה %1$s</string>
+    <string name="glasses_channel_name">ראייה דרך המשקפיים</string>
+    <string name="glasses_notification_title">הראייה פעילה</string>
+    <string name="glasses_notification_text">מצלם כשלוחצים על הכפתור או כשמבקשים מ־Claude להסתכל</string>
+    <string name="glasses_notification_shoot">צילום</string>
+    <string name="glasses_notification_stop">כיבוי</string>
+</resources>
