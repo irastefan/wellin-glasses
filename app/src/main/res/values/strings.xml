@@ -43,4 +43,5 @@
     <string name="glasses_notification_text">Takes a photo when you press the button or ask Claude to look</string>
     <string name="glasses_notification_shoot">Take photo</string>
     <string name="glasses_notification_stop">Turn off</string>
+    <string name="last_photo_description">The last photo sent to Wellin</string>
 </resources>

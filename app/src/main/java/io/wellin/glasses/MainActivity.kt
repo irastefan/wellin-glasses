@@ -3,12 +3,14 @@ package io.wellin.glasses
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.View
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
@@ -40,6 +42,8 @@ class MainActivity : ComponentActivity() {
   private lateinit var adminNote: TextView
   private lateinit var state: TextView
   private lateinit var times: TextView
+  private lateinit var photo: ImageView
+  private var shownPhoto: ByteArray? = null
   private lateinit var stopped: TextView
   private lateinit var error: TextView
   private lateinit var connect: Button
@@ -92,9 +96,10 @@ class MainActivity : ComponentActivity() {
                 val token = Session.token ?: return@withContext false
                 val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@withContext false
                 val jpeg = runCatching { FrameJpeg.fromImageBytes(bytes) }.getOrNull() ?: return@withContext false
-                FrameUploader.upload(BuildConfig.API_BASE_URL, token, jpeg, timeoutMs = 20_000) is FrameUploader.Result.Ok
+                val sent = FrameUploader.upload(BuildConfig.API_BASE_URL, token, jpeg, timeoutMs = 20_000) is FrameUploader.Result.Ok
+                if (sent) GlassesState.update { it.copy(lastFrameSentAt = System.currentTimeMillis(), lastPhoto = jpeg) }
+                sent
               }
-          if (ok) GlassesState.update { it.copy(lastFrameSentAt = System.currentTimeMillis()) }
           toast(if (ok) R.string.test_uploaded else R.string.test_upload_error)
         }
       }
@@ -252,6 +257,13 @@ class MainActivity : ComponentActivity() {
     times.text =
         getString(R.string.last_frame, ago(s.lastFrameSentAt, now)) +
             (s.lastLookAt?.let { " · " + getString(R.string.last_look, ago(it, now)) } ?: "")
+    // The last photo, decoded only when it changes.
+    if (s.lastPhoto !== shownPhoto) {
+      shownPhoto = s.lastPhoto
+      val bitmap = s.lastPhoto?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+      photo.setImageBitmap(bitmap)
+      photo.visibility = if (bitmap == null) View.GONE else View.VISIBLE
+    }
     val stopText =
         if (!s.visionOn && s.stopReason != null && s.stopReason != "user")
             getString(
@@ -322,6 +334,12 @@ class MainActivity : ComponentActivity() {
     shoot = button(R.string.shoot) { GlassesVisionService.shoot(this) }
     state = text()
     times = text(13f)
+    photo = ImageView(this).apply {
+      adjustViewBounds = true
+      scaleType = ImageView.ScaleType.FIT_CENTER
+      contentDescription = getString(R.string.last_photo_description)
+      visibility = View.GONE
+    }.also { root.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8); bottomMargin = dp(8) }) }
     stopped = text(13f)
     error = text(12f)
     gap()
@@ -332,6 +350,7 @@ class MainActivity : ComponentActivity() {
       lifecycleScope.launch {
         val token = Session.token ?: return@launch
         val ok = withContext(Dispatchers.IO) { FrameUploader.remove(BuildConfig.API_BASE_URL, token, timeoutMs = 10_000) }
+        if (ok) GlassesState.update { it.copy(lastPhoto = null, lastFrameSentAt = null) }
         toast(if (ok) R.string.test_removed else R.string.generic_error)
       }
     }

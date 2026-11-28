@@ -138,7 +138,7 @@ class GlassesVisionService : Service() {
     if (scope.coroutineContext[Job]?.isActive != true) scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     holdWakeLock()
     GlassesState.update {
-      it.copy(visionOn = true, capturing = false, stopReason = null, lastError = null, lastFrameSentAt = null, lastLookAt = null)
+      it.copy(visionOn = true, capturing = false, stopReason = null, lastError = null, lastLookAt = null)
     }
     Log.i(TAG, "vision on (photos on request)")
     openSession()
@@ -326,7 +326,7 @@ class GlassesVisionService : Service() {
         val now = System.currentTimeMillis()
         result.lastLookAt?.let { lastLookAt = maxOf(lastLookAt, it) }
         Log.i(TAG, "photo sent (${jpeg.size / 1024} KB)")
-        GlassesState.update { it.copy(lastFrameSentAt = now, lastLookAt = result.lastLookAt ?: it.lastLookAt, lastError = null) }
+        GlassesState.update { it.copy(lastFrameSentAt = now, lastPhoto = jpeg, lastLookAt = result.lastLookAt ?: it.lastLookAt, lastError = null) }
       }
       is FrameUploader.Result.Unauthorized -> {
         Log.e(TAG, "upload refused: HTTP ${result.status}")
