@@ -14,6 +14,9 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.meta.wearable.dat.camera.addCamera
 import com.meta.wearable.dat.camera.removeCamera
+import android.graphics.Bitmap
+import android.widget.Toast
+import com.meta.wearable.dat.camera.types.PhotoData
 import com.meta.wearable.dat.camera.types.StreamConfiguration
 import com.meta.wearable.dat.camera.types.StreamState
 import com.meta.wearable.dat.camera.types.VideoQuality
@@ -33,6 +36,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.io.ByteArrayOutputStream
+import java.io.File
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -80,7 +86,42 @@ class GlassesVisionService : Service() {
     fun shoot(context: Context) {
       context.startForegroundService(Intent(context, GlassesVisionService::class.java).setAction(ACTION_SHOOT))
     }
+
+    /** Camera preview on/off. Turning it on also turns Vision on (the preview needs the glasses session). */
+    fun preview(context: Context, on: Boolean) {
+      context.startForegroundService(
+          Intent(context, GlassesVisionService::class.java).setAction(ACTION_PREVIEW).putExtra(EXTRA_ON, on))
+    }
+
+    /** A full-size photo from the running preview, saved to the gallery. */
+    fun cameraPhoto(context: Context) {
+      context.startForegroundService(Intent(context, GlassesVisionService::class.java).setAction(ACTION_CAMERA_PHOTO))
+    }
+
+    /** Start or stop recording a video of the running preview (saved to the gallery). */
+    fun record(context: Context) {
+      context.startForegroundService(Intent(context, GlassesVisionService::class.java).setAction(ACTION_RECORD))
+    }
+
+    private const val ACTION_PREVIEW = "io.wellin.glasses.PREVIEW"
+    private const val ACTION_CAMERA_PHOTO = "io.wellin.glasses.CAMERA_PHOTO"
+    private const val ACTION_RECORD = "io.wellin.glasses.RECORD"
+    private const val EXTRA_ON = "on"
+    private const val PREVIEW_FRAME_MS = 70L
+    const val MAX_RECORDING_MS = 5 * 60_000L
   }
+
+  /** The camera kept running for the preview (photos for glasses_look then come from it too). */
+  private class Live(
+      val latest: LatestFrame,
+      val jobs: List<Job>,
+      val capture: suspend () -> PhotoData?,
+      val stop: () -> Unit,
+  )
+
+  private var previewWanted = false
+  private var live: Live? = null
+  @Volatile private var recorder: VideoRecorder? = null
 
   private var scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   private var wakeLock: PowerManager.WakeLock? = null
@@ -114,6 +155,21 @@ class GlassesVisionService : Service() {
     when (intent?.action) {
       ACTION_START -> if (!running) begin()
       ACTION_SHOOT -> if (running) takePhoto("button") else shutdown("user")
+      ACTION_PREVIEW -> {
+        val on = intent.getBooleanExtra(EXTRA_ON, false)
+        if (on) {
+          previewWanted = true
+          GlassesState.update { it.copy(previewOn = true) }
+          if (!running) begin() else startLive()
+        } else if (running) {
+          previewWanted = false
+          stopLive()
+        } else {
+          shutdown("user")
+        }
+      }
+      ACTION_CAMERA_PHOTO -> if (running) cameraPhoto() else shutdown("user")
+      ACTION_RECORD -> if (running) toggleRecording() else shutdown("user")
       else -> shutdown(intent?.getStringExtra(EXTRA_REASON) ?: "user")
     }
     return START_NOT_STICKY
@@ -148,10 +204,13 @@ class GlassesVisionService : Service() {
   private fun shutdown(reason: String) {
     Log.i(TAG, "vision off: $reason")
     running = false
+    previewWanted = false
     closeSession()
     scope.cancel()
     releaseWakeLock()
-    GlassesState.update { it.copy(visionOn = false, capturing = false, sessionState = null, streamState = null, stopReason = reason) }
+    GlassesState.update {
+      it.copy(visionOn = false, capturing = false, sessionState = null, streamState = null, previewOn = false, recordingSince = null, stopReason = reason)
+    }
     stopForeground(STOP_FOREGROUND_REMOVE)
     stopSelf()
   }
@@ -167,6 +226,7 @@ class GlassesVisionService : Service() {
             created.state.collect { state ->
               Log.i(TAG, "session: $state")
               GlassesState.update { it.copy(sessionState = state.name.lowercase()) }
+              if (state == DeviceSessionState.STARTED && previewWanted && session === created) startLive()
               if (state == DeviceSessionState.STOPPED && session === created) {
                 closeSession()
                 retrySessionLater()
@@ -199,6 +259,7 @@ class GlassesVisionService : Service() {
   }
 
   private fun closeSession() {
+    stopLive(keepWanted = true)
     sessionJobs.forEach { it.cancel() }
     sessionJobs.clear()
     val s = session
@@ -232,6 +293,14 @@ class GlassesVisionService : Service() {
   }
 
   private suspend fun capture(trigger: String): ByteArray? {
+    live?.let { l ->
+      val photo = l.capture()
+      val jpeg = photo?.let { withContext(Dispatchers.Default) { FrameJpeg.fromPhoto(it) } }
+      if (jpeg != null) return jpeg
+      val fallback = l.latest.takeIfNewer(0L)?.let { withContext(Dispatchers.Default) { FrameJpeg.encode(it) } }
+      if (fallback == null) fail("photo: the glasses sent no picture")
+      return fallback
+    }
     val active = session
     if (active == null || active.state.value != DeviceSessionState.STARTED) {
       fail("photo: the glasses are not connected (session ${active?.state?.value?.name?.lowercase() ?: "none"})")
@@ -318,6 +387,187 @@ class GlassesVisionService : Service() {
     }
   }
 
+  // MARK: - camera: live preview, gallery photo, video
+
+  private suspend fun cameraGranted(): Boolean {
+    val granted =
+        Wearables.checkPermissionStatus(Permission.CAMERA).fold(
+            onSuccess = { it == PermissionStatus.Granted },
+            onFailure = { error, _ ->
+              Log.e(TAG, "checkPermissionStatus failed: ${error.description}")
+              false
+            },
+        )
+    GlassesState.update { it.copy(cameraPermission = if (granted) "granted" else "denied") }
+    return granted
+  }
+
+  /** Adds the camera and keeps it streaming: frames go to [GlassesPreview] and, while recording, to the video. */
+  private fun startLive() {
+    if (!running || !previewWanted || live != null) return
+    scope.launch {
+      // Wait for a one-off photo (it adds and removes the camera itself).
+      shooting.withLock {
+        val active = session
+        if (!running || !previewWanted || live != null || active == null || active.state.value != DeviceSessionState.STARTED) return@launch
+        if (!cameraGranted()) {
+          fail("preview: camera permission is not granted in Meta AI")
+          return@launch
+        }
+        Log.i(TAG, "preview: adding camera")
+        val camera =
+            active.addCamera(StreamConfiguration(videoQuality = VideoQuality.MEDIUM, frameRate = 15)).fold(
+                onSuccess = { it },
+                onFailure = { error, cause ->
+                  Log.e(TAG, "addCamera failed: ${error.description}", cause)
+                  fail("preview: ${error.description}")
+                  null
+                },
+            ) ?: return@launch
+        val latest = LatestFrame()
+        val jobs = mutableListOf<Job>()
+        jobs += scope.launch(Dispatchers.Default) {
+          var shownAt = 0L
+          camera.stream.videoStream.collect { f ->
+            if (f.isCompressed) return@collect
+            latest.offer(f.buffer, f.width, f.height)
+            recorder?.let { rec -> latest.read { data, w, h -> rec.encode(data, w, h) } }
+            val now = System.currentTimeMillis()
+            if (now - shownAt >= PREVIEW_FRAME_MS) {
+              shownAt = now
+              latest.read { data, w, h -> GlassesPreview.show(data, w, h) }
+            }
+          }
+        }
+        jobs += scope.launch {
+          camera.stream.state.collect { s ->
+            Log.i(TAG, "preview stream: $s")
+            GlassesState.update { it.copy(streamState = s.name.lowercase()) }
+          }
+        }
+        jobs += scope.launch { camera.stream.errorStream.collect { e -> Log.e(TAG, "stream error: ${e.description}") } }
+        val stop = {
+          try {
+            camera.stop()
+          } catch (e: Exception) {
+            Log.w(TAG, "camera.stop", e)
+          }
+          active.removeCamera().onFailure { error, _ -> Log.w(TAG, "removeCamera: ${error.description}") }
+          Unit
+        }
+        val capture: suspend () -> PhotoData? = {
+          camera.stream.capturePhoto().fold(
+              onSuccess = { it },
+              onFailure = { error, cause ->
+                Log.e(TAG, "capturePhoto failed: ${error.description}", cause)
+                null
+              },
+          )
+        }
+        live = Live(latest, jobs, capture, stop)
+        val started = camera.stream.start()
+        started.errorOrNull()?.let { error ->
+          Log.e(TAG, "preview stream.start failed: ${error.description}", started.exceptionOrNull())
+          fail("preview: ${error.description}")
+          stopLive(keepWanted = true)
+        }
+      }
+    }
+  }
+
+  private fun stopLive(keepWanted: Boolean = false) {
+    finishRecording()
+    val l = live
+    live = null
+    if (l != null) {
+      l.jobs.forEach { it.cancel() }
+      l.stop()
+      Log.i(TAG, "preview: camera removed")
+    }
+    GlassesPreview.clear()
+    GlassesState.update { it.copy(streamState = null, previewOn = keepWanted && previewWanted) }
+  }
+
+  /** A full-size photo from the preview → the gallery (not sent to Wellin). */
+  private fun cameraPhoto() {
+    val l = live ?: return
+    lastShotAt = System.currentTimeMillis()
+    scope.launch {
+      if (!shooting.tryLock()) return@launch
+      GlassesState.update { it.copy(capturing = true) }
+      try {
+        val photo = l.capture()
+        val saved =
+            withContext(Dispatchers.IO) {
+              when (photo) {
+                is PhotoData.Bitmap -> {
+                  val out = ByteArrayOutputStream(1024 * 1024)
+                  photo.bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                  Gallery.saveImage(this@GlassesVisionService, out.toByteArray(), "image/jpeg", "jpg")
+                }
+                is PhotoData.HEIC -> {
+                  val buf = photo.data.duplicate().apply { rewind() }
+                  val bytes = ByteArray(buf.remaining()).also { buf.get(it) }
+                  Gallery.saveImage(this@GlassesVisionService, bytes, "image/heic", "heic")
+                }
+                null -> l.latest.takeIfNewer(0L)?.let { FrameJpeg.encode(it) }?.let { Gallery.saveImage(this@GlassesVisionService, it, "image/jpeg", "jpg") }
+              }
+            }
+        toast(if (saved != null) R.string.camera_photo_saved else R.string.camera_save_error)
+      } finally {
+        GlassesState.update { it.copy(capturing = false) }
+        shooting.unlock()
+      }
+    }
+  }
+
+  private fun toggleRecording() {
+    if (recorder != null) {
+      finishRecording()
+      return
+    }
+    val l = live ?: return
+    val size = l.latest.read { _, w, h -> w to h }
+    if (size == null) {
+      fail("video: no frames from the glasses yet")
+      return
+    }
+    val file = File(cacheDir, "glasses-${System.currentTimeMillis()}.mp4")
+    val rec =
+        try {
+          VideoRecorder(file, size.first, size.second, 15)
+        } catch (e: Exception) {
+          Log.e(TAG, "recorder failed", e)
+          fail("video: ${e.message}")
+          file.delete()
+          return
+        }
+    recorder = rec
+    lastShotAt = System.currentTimeMillis()
+    GlassesState.update { it.copy(recordingSince = System.currentTimeMillis()) }
+    Log.i(TAG, "video: recording ${size.first}x${size.second}")
+    scope.launch {
+      delay(MAX_RECORDING_MS)
+      if (recorder === rec) finishRecording()
+    }
+  }
+
+  private fun finishRecording() {
+    val rec = recorder ?: return
+    recorder = null
+    GlassesState.update { it.copy(recordingSince = null) }
+    // Not on the service scope: shutdown cancels it, and the file must still be saved.
+    kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+      val ok = runCatching { rec.finish() }.getOrDefault(false)
+      val saved = if (ok) Gallery.saveVideo(this@GlassesVisionService, rec.file) else null
+      rec.file.delete()
+      Log.i(TAG, "video: ${if (saved != null) "saved" else "not saved"}")
+      withContext(Dispatchers.Main) { toast(if (saved != null) R.string.camera_video_saved else R.string.camera_save_error) }
+    }
+  }
+
+  private fun toast(res: Int) = Toast.makeText(applicationContext, res, Toast.LENGTH_SHORT).show()
+
   private suspend fun send(jpeg: ByteArray) {
     val base = GlassesConfig.apiBaseUrl
     val token = GlassesConfig.accessToken ?: return
@@ -375,6 +625,7 @@ class GlassesVisionService : Service() {
           is FrameUploader.Poll.Failed -> Log.w(TAG, "poll failed: ${r.message}")
         }
       }
+      if (live != null) lastShotAt = System.currentTimeMillis() // the preview is in use
       val idleSince = maxOf(startedAt, lastLookAt, lastShotAt)
       if (System.currentTimeMillis() - idleSince > IDLE_LIMIT_MS) {
         withContext(Dispatchers.Main) { shutdown("idle") }

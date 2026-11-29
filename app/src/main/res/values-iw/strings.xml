@@ -46,4 +46,16 @@
     <string name="last_photo_description">התמונה האחרונה שנשלחה ל־Wellin</string>
     <string name="brand_eyebrow">WELLIN · בדיקה</string>
     <string name="account_title">חשבון</string>
+    <string name="camera_title">מצלמה</string>
+    <string name="camera_hint">תמונה חיה מהמשקפיים, צילום או וידאו. הכול נשמר בגלריה של הטלפון (תיקייה Wellin Glasses) ולא נשלח ל-Wellin. התצוגה המקדימה מפעילה את הראייה.</string>
+    <string name="camera_preview_start">הפעלת תצוגה מקדימה</string>
+    <string name="camera_preview_stop">עצירת תצוגה מקדימה</string>
+    <string name="camera_preview_starting">מפעילים את מצלמת המשקפיים…</string>
+    <string name="camera_preview_description">תמונה חיה מהמשקפיים</string>
+    <string name="camera_photo">צילום לגלריה</string>
+    <string name="camera_record_start">הקלטת וידאו</string>
+    <string name="camera_record_stop">עצירת הקלטה · %1$s</string>
+    <string name="camera_photo_saved">התמונה נשמרה בגלריה</string>
+    <string name="camera_video_saved">הווידאו נשמר בגלריה</string>
+    <string name="camera_save_error">לא ניתן לשמור בגלריה.</string>
 </resources>

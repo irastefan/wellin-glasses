@@ -46,4 +46,16 @@
     <string name="last_photo_description">The last photo sent to Wellin</string>
     <string name="brand_eyebrow">WELLIN · TEST</string>
     <string name="account_title">ACCOUNT</string>
+    <string name="camera_title">Camera</string>
+    <string name="camera_hint">Live picture from the glasses, a photo or a video. Everything is saved to the phone\'s gallery (folder Wellin Glasses), not sent to Wellin. The preview turns Vision on.</string>
+    <string name="camera_preview_start">Start preview</string>
+    <string name="camera_preview_stop">Stop preview</string>
+    <string name="camera_preview_starting">Starting the glasses camera…</string>
+    <string name="camera_preview_description">Live picture from the glasses</string>
+    <string name="camera_photo">Photo to gallery</string>
+    <string name="camera_record_start">Record video</string>
+    <string name="camera_record_stop">Stop recording · %1$s</string>
+    <string name="camera_photo_saved">Photo saved to the gallery</string>
+    <string name="camera_video_saved">Video saved to the gallery</string>
+    <string name="camera_save_error">Could not save to the gallery.</string>
 </resources>
