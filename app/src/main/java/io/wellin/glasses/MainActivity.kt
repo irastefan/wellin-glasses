@@ -61,6 +61,12 @@ class MainActivity : ComponentActivity() {
   private lateinit var vision: Switch
   private lateinit var shoot: Button
   private lateinit var upload: Button
+  private lateinit var previewFrame: HudFrame
+  private lateinit var previewImage: ImageView
+  private lateinit var previewWait: TextView
+  private lateinit var previewToggle: Button
+  private lateinit var cameraShot: Button
+  private lateinit var recordButton: Button
   private lateinit var remove: Button
 
   private var me: Session.Me? = null
@@ -125,8 +131,9 @@ class MainActivity : ComponentActivity() {
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
         launch { GlassesState.status.collect { s -> render(s); maybeContinueAfterRegistration(s) } }
-        // "5 s ago" keeps counting.
-        launch { while (true) { delay(5_000); render(GlassesState.status.value) } }
+        launch { GlassesPreview.frame.collect { bmp -> showPreview(bmp) } }
+        // "5 s ago" and the recording time keep counting.
+        launch { while (true) { delay(1_000); render(GlassesState.status.value) } }
       }
     }
     checkSession()
@@ -247,6 +254,22 @@ class MainActivity : ComponentActivity() {
     GlassesVisionService.start(this)
   }
 
+  // MARK: - camera
+
+  private fun setPreview(on: Boolean) {
+    if (on && Session.token == null) {
+      toast(R.string.start_error)
+      return
+    }
+    GlassesVisionService.preview(this, on)
+  }
+
+  private fun showPreview(bmp: android.graphics.Bitmap?) {
+    if (!::previewImage.isInitialized) return
+    previewImage.setImageBitmap(bmp)
+    previewImage.visibility = if (bmp == null) View.GONE else View.VISIBLE
+  }
+
   // MARK: - screen
 
   private fun render(s: GlassesStatus) {
@@ -319,6 +342,23 @@ class MainActivity : ComponentActivity() {
     shoot.visibility = if (s.visionOn) View.VISIBLE else View.GONE
     shoot.isEnabled = s.visionOn && s.sessionState == "started" && !s.capturing
     upload.isEnabled = signedIn
+
+    val streaming = s.previewOn && s.streamState == "streaming"
+    previewFrame.visibility = if (s.previewOn) View.VISIBLE else View.GONE
+    previewWait.visibility = if (s.previewOn && GlassesPreview.frame.value == null) View.VISIBLE else View.GONE
+    previewWait.text = getString(if (s.sessionState == "started") R.string.camera_preview_starting else R.string.state_starting)
+    previewToggle.text = (if (s.previewOn) "■  " else "▶  ") + getString(if (s.previewOn) R.string.camera_preview_stop else R.string.camera_preview_start)
+    previewToggle.isEnabled = s.previewOn || ready
+    cameraShot.visibility = if (s.previewOn) View.VISIBLE else View.GONE
+    cameraShot.isEnabled = streaming && !s.capturing
+    recordButton.visibility = if (s.previewOn) View.VISIBLE else View.GONE
+    recordButton.isEnabled = streaming
+    val rec = s.recordingSince
+    recordButton.text =
+        if (rec != null) {
+          val sec = ((now - rec) / 1000).coerceAtLeast(0)
+          "■  " + getString(R.string.camera_record_stop, String.format(java.util.Locale.US, "%02d:%02d", sec / 60, sec % 60))
+        } else "●  " + getString(R.string.camera_record_start)
     remove.isEnabled = signedIn
   }
 
@@ -502,6 +542,34 @@ class MainActivity : ComponentActivity() {
       }.also { photoFrame.addView(it, android.widget.FrameLayout.LayoutParams(android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT)) }
       stopped = text(13f, color = Ui.ROSE, top = 10)
       error = text(11.5f, color = Ui.FAINT, top = 6)
+    }
+
+    // Camera: live preview, photo and video to the gallery (as in Meta's CameraAccess sample)
+    card("camera.kt").apply {
+      text(17f, color = Ui.GREEN_BRIGHT, bold = true).setText(R.string.camera_title)
+      text(12.5f, color = Ui.MUTED, top = 6).apply { text = "// " + getString(R.string.camera_hint) }
+      previewFrame = HudFrame(this@MainActivity).apply { visibility = View.GONE }.also { addView(it, lp(top = 14)) }
+      val previewBox = FrameLayout(this@MainActivity).apply {
+        minimumHeight = dp(200)
+        background = rounded(0xFF05080B.toInt(), 14)
+        clipToOutline = true
+      }
+      previewFrame.addView(previewBox, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+      previewImage = ImageView(this@MainActivity).apply {
+        adjustViewBounds = true
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        contentDescription = getString(R.string.camera_preview_description)
+        visibility = View.GONE
+      }.also { previewBox.addView(it, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)) }
+      previewWait = TextView(this@MainActivity).apply {
+        textSize = 12.5f
+        typeface = Ui.MONO
+        setTextColor(Ui.GREEN_BRIGHT)
+        gravity = Gravity.CENTER
+      }.also { previewBox.addView(it, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(200))) }
+      previewToggle = button(R.string.camera_preview_start, filled = true) { setPreview(!GlassesState.status.value.previewOn) }
+      cameraShot = button(R.string.camera_photo) { GlassesVisionService.cameraPhoto(this@MainActivity) }
+      recordButton = button(R.string.camera_record_start, danger = true) { GlassesVisionService.record(this@MainActivity) }
     }
 
     // Test photo

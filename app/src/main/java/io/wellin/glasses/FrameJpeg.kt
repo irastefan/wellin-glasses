@@ -36,6 +36,10 @@ class LatestFrame {
     seq++
   }
 
+  /** The newest frame in place (no copy): for the preview and the video recorder, on the collecting thread. */
+  @Synchronized
+  fun <T> read(block: (ByteArray, Int, Int) -> T): T? = if (seq == 0L) null else block(data, width, height)
+
   /** A copy of the frame if it is newer than [afterSeq]. */
   @Synchronized
   fun takeIfNewer(afterSeq: Long): Snapshot? =

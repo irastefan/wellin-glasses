@@ -46,4 +46,16 @@
     <string name="last_photo_description">Последнее фото, отправленное в Wellin</string>
     <string name="brand_eyebrow">WELLIN · ТЕСТ</string>
     <string name="account_title">АККАУНТ</string>
+    <string name="camera_title">Камера</string>
+    <string name="camera_hint">Живая картинка с очков, фото или видео. Всё сохраняется в галерею телефона (папка Wellin Glasses) и не отправляется в Wellin. Preview включает Зрение.</string>
+    <string name="camera_preview_start">Включить preview</string>
+    <string name="camera_preview_stop">Выключить preview</string>
+    <string name="camera_preview_starting">Включаю камеру очков…</string>
+    <string name="camera_preview_description">Живая картинка с очков</string>
+    <string name="camera_photo">Фото в галерею</string>
+    <string name="camera_record_start">Записать видео</string>
+    <string name="camera_record_stop">Остановить запись · %1$s</string>
+    <string name="camera_photo_saved">Фото сохранено в галерею</string>
+    <string name="camera_video_saved">Видео сохранено в галерею</string>
+    <string name="camera_save_error">Не удалось сохранить в галерею.</string>
 </resources>

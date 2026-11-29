@@ -30,6 +30,10 @@ data class GlassesStatus(
     /** A photo is being taken right now. */
     val capturing: Boolean = false,
     val sessionState: String? = null,
+    /** The camera preview is wanted (it runs while the glasses are connected). */
+    val previewOn: Boolean = false,
+    /** A video is being recorded since this time (null: not recording). */
+    val recordingSince: Long? = null,
     val streamState: String? = null,
     val lastFrameSentAt: Long? = null,
     /** The last photo sent (JPEG), shown on the screen. Memory only: gone when the app process ends. */
