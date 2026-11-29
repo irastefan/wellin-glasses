@@ -7,12 +7,16 @@ import android.content.res.ColorStateList
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.view.Gravity
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -43,7 +47,11 @@ class MainActivity : ComponentActivity() {
   private lateinit var signIn: Button
   private lateinit var signOut: Button
   private lateinit var adminNote: TextView
-  private lateinit var state: TextView
+  private lateinit var state: TypeLine
+  private lateinit var glasses: GlassesView
+  private lateinit var photoFrame: HudFrame
+  /** lastFrameSentAt already flashed on the glasses (-1 = first render, no flash). */
+  private var flashedFrameAt: Long? = -1L
   private lateinit var times: TextView
   private lateinit var photo: ImageView
   private var shownPhoto: ByteArray? = null
@@ -256,7 +264,7 @@ class MainActivity : ComponentActivity() {
 
     val registered = s.registration == "registered"
     val ready = signedIn && registered && s.cameraPermission != "denied"
-    state.text =
+    state.type(
         getString(
             when {
               s.visionOn && s.capturing -> R.string.state_capturing
@@ -265,7 +273,18 @@ class MainActivity : ComponentActivity() {
               !registered -> R.string.state_not_registered
               s.glassesConnected -> R.string.state_connected
               else -> R.string.state_not_connected
-            })
+            }))
+    glasses.mode =
+        when {
+          !signedIn || !registered -> GlassesView.Mode.OFFLINE
+          s.capturing -> GlassesView.Mode.SNAP
+          s.visionOn && s.sessionState == "started" -> GlassesView.Mode.SCAN
+          s.visionOn -> GlassesView.Mode.BOOT
+          s.glassesConnected -> GlassesView.Mode.LINKED
+          else -> GlassesView.Mode.SLEEP
+        }
+    if (flashedFrameAt != -1L && s.lastFrameSentAt != null && s.lastFrameSentAt != flashedFrameAt) glasses.flash()
+    flashedFrameAt = s.lastFrameSentAt
     val now = System.currentTimeMillis()
     times.text =
         getString(R.string.last_frame, ago(s.lastFrameSentAt, now)) +
@@ -275,7 +294,8 @@ class MainActivity : ComponentActivity() {
       shownPhoto = s.lastPhoto
       val bitmap = s.lastPhoto?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
       photo.setImageBitmap(bitmap)
-      photo.visibility = if (bitmap == null) View.GONE else View.VISIBLE
+      photoFrame.visibility = if (bitmap == null) View.GONE else View.VISIBLE
+      if (bitmap != null) photoFrame.reveal()
     }
     val stopText =
         if (!s.visionOn && s.stopReason != null && s.stopReason != "user")
@@ -308,10 +328,10 @@ class MainActivity : ComponentActivity() {
     return if (sec < 60) getString(R.string.seconds_ago, sec.toInt()) else getString(R.string.minutes_ago, (sec / 60).toInt())
   }
 
-  // Wellin's dark palette (smart-food-plan shared/theme/tokens.ts).
+  // Wellin's dark palette (smart-food-plan shared/theme/tokens.ts), terminal style.
   private object Ui {
     const val BG = 0xFF0D1117.toInt()
-    const val CARD = 0xFF11161D.toInt()
+    const val CARD = 0xF011161D.toInt()
     const val LINE = 0x17FFFFFF
     const val TEXT = 0xFFE8EEF5.toInt()
     const val MUTED = 0xFF8A97A8.toInt()
@@ -321,15 +341,17 @@ class MainActivity : ComponentActivity() {
     const val GREEN_DEEP = 0xFF0E8F6A.toInt()
     const val GREEN_INK = 0xFF063B2E.toInt()
     const val ROSE = 0xFFC98AA4.toInt()
+    const val AMBER = 0xFFE3B341.toInt()
+    val MONO: Typeface = Typeface.MONOSPACE
+    val MONO_BOLD: Typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
   }
 
   private fun buildLayout(): View {
-    window.statusBarColor = Ui.GREEN_INK
+    window.statusBarColor = Ui.BG
     window.navigationBarColor = Ui.BG
     val root = LinearLayout(this).apply {
       orientation = LinearLayout.VERTICAL
-      setBackgroundColor(Ui.BG)
-      setPadding(dp(16), dp(16), dp(16), dp(24))
+      setPadding(dp(16), dp(16), dp(16), dp(28))
     }
 
     fun rounded(fill: Int, radius: Int, stroke: Int? = null) =
@@ -340,93 +362,152 @@ class MainActivity : ComponentActivity() {
         }
     fun lp(top: Int = 0) =
         LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(top) }
-    fun LinearLayout.text(size: Float, color: Int = Ui.TEXT, bold: Boolean = false, top: Int = 0) =
+    fun LinearLayout.text(size: Float, color: Int = Ui.TEXT, bold: Boolean = false, top: Int = 0, mono: Boolean = true) =
         TextView(this@MainActivity).apply {
           textSize = size
           setTextColor(color)
-          setLineSpacing(0f, 1.15f)
-          if (bold) setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL), Typeface.BOLD)
+          setLineSpacing(0f, 1.2f)
+          typeface = if (mono) (if (bold) Ui.MONO_BOLD else Ui.MONO) else Typeface.DEFAULT
         }.also { addView(it, lp(top)) }
-    fun card(): LinearLayout =
-        LinearLayout(this).apply {
-          orientation = LinearLayout.VERTICAL
-          background = rounded(Ui.CARD, 20, Ui.LINE)
-          setPadding(dp(18), dp(18), dp(18), dp(18))
-        }.also { root.addView(it, lp(top = 14)) }
-    /** Filled green (main action) or outlined (secondary); [danger] = rose text. */
+    /** A terminal window: a title bar with three dots and a file name, then the body. */
+    fun card(file: String): LinearLayout {
+      val frame = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = rounded(Ui.CARD, 18, Ui.LINE)
+        clipToOutline = true
+      }
+      LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setBackgroundColor(0x0DFFFFFF)
+        setPadding(dp(14), dp(10), dp(14), dp(10))
+        for (c in intArrayOf(Ui.ROSE, Ui.AMBER, Ui.GREEN)) {
+          addView(View(this@MainActivity).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(c) } },
+              LinearLayout.LayoutParams(dp(9), dp(9)).apply { marginEnd = dp(6) })
+        }
+        addView(TextView(this@MainActivity).apply {
+          text = file
+          textSize = 11f
+          typeface = Ui.MONO
+          setTextColor(Ui.FAINT)
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
+      }.also { frame.addView(it, lp()) }
+      val body = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(18), dp(14), dp(18), dp(18))
+      }
+      frame.addView(body, lp())
+      root.addView(frame, lp(top = 14))
+      return body
+    }
+    /** Filled green with a green glow (main action) or outlined (secondary); [danger] = rose. */
     fun LinearLayout.button(label: Int, filled: Boolean = false, danger: Boolean = false, onClick: () -> Unit) =
         Button(this@MainActivity).apply {
-          setText(label)
+          text = (if (filled) "▶  " else "›  ") + getString(label)
           isAllCaps = false
-          textSize = 15f
+          textSize = 14f
+          typeface = Ui.MONO_BOLD
           stateListAnimator = null
           minHeight = dp(50)
           setTextColor(
               ColorStateList(
                   arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
                   intArrayOf(Ui.FAINT, if (filled) Ui.GREEN_INK else if (danger) Ui.ROSE else Ui.GREEN_BRIGHT)))
-          background =
-              if (filled) rounded(Ui.GREEN, 14)
-              else rounded(Color.TRANSPARENT, 14, if (danger) 0x55C98AA4 else 0x663DDC97)
+          val shape =
+              if (filled) rounded(Ui.GREEN, 12)
+              else rounded(Color.TRANSPARENT, 12, if (danger) 0x55C98AA4 else 0x663DDC97)
+          background = RippleDrawable(ColorStateList.valueOf(0x553DDC97), shape, rounded(Color.WHITE, 12))
+          if (filled) {
+            elevation = dp(8).toFloat()
+            outlineSpotShadowColor = Ui.GREEN_BRIGHT
+            outlineAmbientShadowColor = Ui.GREEN_BRIGHT
+          }
           setOnClickListener { onClick() }
         }.also { addView(it, lp(top = 12)) }
 
-    // Header: the Wellin green gradient.
+    // Hero: a terminal prompt, the animated glasses, the name with a little glitch.
     LinearLayout(this).apply {
       orientation = LinearLayout.VERTICAL
       background =
-          GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Ui.GREEN_DEEP, Ui.GREEN_INK)).apply {
-            cornerRadius = dp(24).toFloat()
+          GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF0B3A2D.toInt(), 0xFF08221B.toInt(), 0xFF0D1117.toInt())).apply {
+            cornerRadius = dp(22).toFloat()
+            setStroke(dp(1), 0x553DDC97)
           }
-      setPadding(dp(20), dp(22), dp(20), dp(22))
-      text(13f, color = 0xCCE8FFF5.toInt(), bold = true).setText(R.string.brand_eyebrow)
-      text(26f, color = Color.WHITE, bold = true, top = 4).setText(R.string.app_name)
-      text(14f, color = 0xD9E8FFF5.toInt(), top = 10).setText(R.string.intro)
+      setPadding(dp(18), dp(16), dp(18), dp(20))
+      TypeLine(this@MainActivity, prefix = "").apply {
+        textSize = 12f
+        typeface = Ui.MONO
+        setTextColor(Ui.GREEN)
+        type("wellin@glasses:~$ ./vision --look")
+      }.also { addView(it, lp()) }
+      glasses = GlassesView(this@MainActivity).also {
+        addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(180)).apply { topMargin = dp(6) })
+      }
+      val title = text(26f, color = Color.WHITE, bold = true).apply {
+        setText(R.string.app_name)
+        gravity = Gravity.CENTER_HORIZONTAL
+        setShadowLayer(dp(10).toFloat(), 0f, 0f, 0xAA3DDC97.toInt())
+      }
+      glitch(title)
+      text(11f, color = Ui.GREEN_BRIGHT, top = 2).apply {
+        setText(R.string.brand_eyebrow)
+        gravity = Gravity.CENTER_HORIZONTAL
+        letterSpacing = 0.3f
+      }
+      text(12.5f, color = 0xB3E8FFF5.toInt(), top = 14).apply { text = "/* " + getString(R.string.intro) + " */" }
     }.also { root.addView(it, lp()) }
 
     // Account
-    card().apply {
-      text(12f, color = Ui.MUTED, bold = true).setText(R.string.account_title)
-      account = text(16f, top = 6)
+    card("account.kt").apply {
+      text(12f, color = Ui.MUTED, bold = true).apply { text = "// " + getString(R.string.account_title) }
+      account = text(15f, top = 6)
       adminNote = text(13f, color = Ui.ROSE, top = 8).apply { setText(R.string.admin_only) }
       signIn = button(R.string.sign_in, filled = true) { login.launch(Intent(this@MainActivity, LoginActivity::class.java)) }
       signOut = button(R.string.sign_out, danger = true) { signOut() }
     }
 
     // Vision
-    card().apply {
-      text(18f, bold = true).setText(R.string.vision_title)
-      text(13f, color = Ui.MUTED, top = 6).setText(R.string.vision_hint)
-      state = text(15f, color = Ui.GREEN_BRIGHT, bold = true, top = 14)
-      times = text(13f, color = Ui.MUTED, top = 4)
+    card("vision.kt").apply {
+      text(17f, color = Ui.GREEN_BRIGHT, bold = true).setText(R.string.vision_title)
+      text(12.5f, color = Ui.MUTED, top = 6).apply { text = "// " + getString(R.string.vision_hint) }
+      state = TypeLine(this@MainActivity).apply {
+        textSize = 14.5f
+        typeface = Ui.MONO_BOLD
+        setTextColor(Ui.GREEN_BRIGHT)
+        setLineSpacing(0f, 1.2f)
+        setPadding(dp(12), dp(10), dp(12), dp(10))
+        background = rounded(0xFF0A0F14.toInt(), 10, 0x333DDC97)
+      }.also { addView(it, lp(top = 14)) }
+      times = text(12f, color = Ui.MUTED, top = 8)
       vision = Switch(this@MainActivity).apply {
         setText(R.string.vision_switch)
-        textSize = 17f
+        textSize = 16f
+        typeface = Ui.MONO_BOLD
         setTextColor(Ui.TEXT)
         thumbTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(Ui.GREEN_BRIGHT, Ui.MUTED))
         trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(Ui.GREEN_DEEP, Ui.FAINT))
         setPadding(dp(16), dp(10), dp(12), dp(10))
-        background = rounded(0x0AFFFFFF, 14)
+        background = rounded(0x0AFFFFFF, 12, Ui.LINE)
         setOnCheckedChangeListener { _, on -> if (!updatingSwitch) setVision(on) }
       }.also { addView(it, lp(top = 14)) }
       shoot = button(R.string.shoot, filled = true) { GlassesVisionService.shoot(this@MainActivity) }
       connect = button(R.string.connect) { connect() }
+      photoFrame = HudFrame(this@MainActivity).apply { visibility = View.GONE }.also { addView(it, lp(top = 14)) }
       photo = ImageView(this@MainActivity).apply {
         adjustViewBounds = true
         scaleType = ImageView.ScaleType.FIT_CENTER
         contentDescription = getString(R.string.last_photo_description)
         clipToOutline = true
-        background = rounded(Ui.BG, 16)
-        visibility = View.GONE
-      }.also { addView(it, lp(top = 14)) }
+        background = rounded(Ui.BG, 14)
+      }.also { photoFrame.addView(it, android.widget.FrameLayout.LayoutParams(android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT)) }
       stopped = text(13f, color = Ui.ROSE, top = 10)
-      error = text(12f, color = Ui.FAINT, top = 6)
+      error = text(11.5f, color = Ui.FAINT, top = 6)
     }
 
     // Test photo
-    card().apply {
-      text(18f, bold = true).setText(R.string.test_title)
-      text(13f, color = Ui.MUTED, top = 6).setText(R.string.test_hint)
+    card("test_photo.kt").apply {
+      text(17f, color = Ui.GREEN_BRIGHT, bold = true).setText(R.string.test_title)
+      text(12.5f, color = Ui.MUTED, top = 6).apply { text = "// " + getString(R.string.test_hint) }
       upload = button(R.string.test_upload) { pickPhoto.launch("image/*") }
       remove = button(R.string.test_remove, danger = true) {
         lifecycleScope.launch {
@@ -439,16 +520,53 @@ class MainActivity : ComponentActivity() {
     }
 
     root.text(11f, color = Ui.FAINT, top = 18).apply {
-      text = getString(R.string.version, BuildConfig.VERSION_NAME)
-      gravity = android.view.Gravity.CENTER_HORIZONTAL
+      text = getString(R.string.version, BuildConfig.VERSION_NAME) + " · exit 0"
+      gravity = Gravity.CENTER_HORIZONTAL
     }
 
-    return ScrollView(this).apply {
-      setBackgroundColor(Ui.BG)
+    // Each block slides in, one after another.
+    for (i in 0 until root.childCount) {
+      root.getChildAt(i).apply {
+        alpha = 0f
+        translationY = dp(28).toFloat()
+        animate().alpha(1f).translationY(0f).setStartDelay(90L * i).setDuration(520).setInterpolator(DecelerateInterpolator(2f)).start()
+      }
+    }
+
+    val scroll = ScrollView(this).apply {
       fitsSystemWindows = true
       isVerticalScrollBarEnabled = false
       addView(root)
     }
+    return FrameLayout(this).apply {
+      setBackgroundColor(Ui.BG)
+      addView(CodeRainView(this@MainActivity), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+      addView(scroll, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+    }
+  }
+
+  /** Every few seconds the title jitters with a rose/green split, like a glitch on a CRT. */
+  private fun glitch(title: TextView) {
+    val glow = 0xAA3DDC97.toInt()
+    val step =
+        object : Runnable {
+          var n = 0
+          override fun run() {
+            if (n < 6) {
+              val odd = n % 2 == 0
+              title.translationX = if (odd) dp(2).toFloat() else -dp(1).toFloat()
+              title.setShadowLayer(1f, if (odd) -dp(3).toFloat() else dp(2).toFloat(), 0f, if (odd) Ui.ROSE else Ui.GREEN_BRIGHT)
+              n++
+              title.postDelayed(this, 55)
+            } else {
+              n = 0
+              title.translationX = 0f
+              title.setShadowLayer(dp(10).toFloat(), 0f, 0f, glow)
+              title.postDelayed(this, 4200L + (0..2500).random())
+            }
+          }
+        }
+    title.postDelayed(step, 2200)
   }
 
   private fun hasPermission(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
