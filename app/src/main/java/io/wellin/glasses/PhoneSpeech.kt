@@ -71,7 +71,7 @@ object PhoneSpeech {
   private val AGENT_WORD = Regex("^\\s*(в[еэ]лл?[иеэ]н[а-яё]*|wel+in[a-z]*)[\\s,.!:—-]*", RegexOption.IGNORE_CASE)
   /** "Привет, Клод" / "Эй, Клод" / "Окей, Клод". */
   private val WAKE_PHRASE =
-      Regex("(привет|эй|хей|окей|ок|hey|hi|ok)[\\s,.!]*(кло[дт][а-яё]*|клауд[а-яё]*|claude)", RegexOption.IGNORE_CASE)
+      Regex("(?<![а-яёa-z])(привет|эй|хей|окей|ок|hey|hi|ok)[\\s,.!]*(кло[дт][а-яё]*|клауд[а-яё]*|claude)", RegexOption.IGNORE_CASE)
   private const val WAKE_AGAIN_MS = 8_000L
   private const val PAUSE_FIRST_CHECK_MS = 10_000L
   private const val PAUSE_CHECK_MS = 3_000L
@@ -122,7 +122,7 @@ object PhoneSpeech {
     if (wasListening) main.postDelayed({ resumeWhenMicFree(0) }, PAUSE_FIRST_CHECK_MS)
   }
 
-  private var paused = false
+  @Volatile private var paused = false
   private var lastWakeAt = 0L
 
   private fun pause() {
@@ -201,10 +201,13 @@ object PhoneSpeech {
 
   /** Switch between feed and direct; restarts the test when it is on. */
   fun setFeed(context: Context, feed: Boolean) {
-    val wasOn = running
-    if (wasOn) stop()
-    _status.update { it.copy(feed = feed && canFeed) }
-    if (wasOn) start(context)
+    val listening = running && !paused
+    if (listening) {
+      main.removeCallbacksAndMessages(null)
+      releaseCapture()
+    }
+    _status.update { it.copy(feed = feed && canFeed, partial = null, level = 0) }
+    if (listening && !beginCapture(context.applicationContext)) stop()
   }
 
   /** Needs RECORD_AUDIO and BLUETOOTH_CONNECT granted. */
