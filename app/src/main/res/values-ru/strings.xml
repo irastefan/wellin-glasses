@@ -67,4 +67,11 @@
     <string name="speech_language">язык: %1$s</string>
     <string name="speech_empty">Пока ничего не услышано.</string>
     <string name="speech_mic_denied">Доступ к микрофону не выдан в Meta AI.</string>
+    <string name="phone_speech_title">Тест речи (телефон, русский)</string>
+    <string name="phone_speech_hint">Очки работают как Bluetooth-микрофон, а телефон превращает речь в текст, на русском. Не закрывайте этот экран и скажите фразу. Проверьте, что Зрение не выключилось.</string>
+    <string name="phone_speech_mode_feed">Источник: приложение пишет с очков</string>
+    <string name="phone_speech_mode_direct">Источник: распознавание слушает само</string>
+    <string name="phone_speech_mic">микрофон: %1$s</string>
+    <string name="phone_speech_level">уровень: %1$s</string>
+    <string name="phone_speech_denied">Доступ к микрофону не выдан.</string>
 </resources>

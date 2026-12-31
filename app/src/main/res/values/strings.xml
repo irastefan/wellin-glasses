@@ -67,4 +67,11 @@
     <string name="speech_language">language: %1$s</string>
     <string name="speech_empty">Nothing heard yet.</string>
     <string name="speech_mic_denied">Microphone access was not granted in Meta AI.</string>
+    <string name="phone_speech_title">Speech test (phone, Russian)</string>
+    <string name="phone_speech_hint">The glasses work as a Bluetooth microphone and the phone turns your speech into text, in Russian. Keep this screen open and say a phrase. Check that Vision stays on.</string>
+    <string name="phone_speech_mode_feed">Source: app records the glasses</string>
+    <string name="phone_speech_mode_direct">Source: recognizer listens itself</string>
+    <string name="phone_speech_mic">mic: %1$s</string>
+    <string name="phone_speech_level">level: %1$s</string>
+    <string name="phone_speech_denied">Microphone access was not granted.</string>
 </resources>
