@@ -67,6 +67,11 @@ class VoiceService : Service() {
       stopSelf()
       return START_NOT_STICKY
     }
+    PhoneSpeech.start(this)
+    if (!PhoneSpeech.status.value.on) {
+      stopSelf()
+      return START_NOT_STICKY
+    }
     if (wakeLock == null) {
       wakeLock =
           getSystemService(PowerManager::class.java)
@@ -75,8 +80,6 @@ class VoiceService : Service() {
       // The service ends when listening ends (the Stop button, a fatal recognizer error).
       scope.launch { PhoneSpeech.status.drop(1).collect { if (!it.on) stopSelf() } }
     }
-    PhoneSpeech.start(this)
-    if (!PhoneSpeech.status.value.on) stopSelf()
     return START_NOT_STICKY
   }
 
