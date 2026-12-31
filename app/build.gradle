@@ -77,6 +77,8 @@ android {
 dependencies {
     implementation 'com.meta.wearable:mwdat-core:1.1.0'
     implementation 'com.meta.wearable:mwdat-camera:1.1.0'
+    // Experimental: on-device speech recognition on the glasses (the Speech test card).
+    implementation 'com.meta.wearable:mwdat-speech:1.1.0'
     implementation 'androidx.core:core-ktx:1.17.0'
     implementation 'androidx.activity:activity-ktx:1.11.0'
     implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.10.0'

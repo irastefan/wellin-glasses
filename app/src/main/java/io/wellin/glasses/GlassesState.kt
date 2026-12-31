@@ -42,6 +42,17 @@ data class GlassesStatus(
     val lastError: String? = null,
     /** Why vision last stopped: user / idle / auth / error. */
     val stopReason: String? = null,
+    /** The speech test is wanted (it listens while the glasses are connected). */
+    val speechOn: Boolean = false,
+    /** SpeechState name, lower case: starting / started / stopping / stopped. */
+    val speechState: String? = null,
+    /** The language the glasses say they recognize (e.g. en_US); null until they answer. */
+    val speechLocale: String? = null,
+    /** What is being said right now (not final yet). */
+    val speechPartial: String? = null,
+    /** The last finished phrases, newest first. Memory only. */
+    val speechLines: List<String> = emptyList(),
+    val speechError: String? = null,
 )
 
 /** Where the service sends photos and with which token: the signed-in [Session] (kept in private prefs). */

@@ -58,4 +58,13 @@
     <string name="camera_photo_saved">Photo saved to the gallery</string>
     <string name="camera_video_saved">Video saved to the gallery</string>
     <string name="camera_save_error">Could not save to the gallery.</string>
+    <string name="speech_title">Speech test</string>
+    <string name="speech_hint">The glasses recognize what you say and send it here as text. Say a phrase and see what comes out. It also turns Vision on.</string>
+    <string name="speech_start">Start listening</string>
+    <string name="speech_stop">Stop listening</string>
+    <string name="speech_listening">Listening</string>
+    <string name="speech_starting">Starting speech…</string>
+    <string name="speech_language">language: %1$s</string>
+    <string name="speech_empty">Nothing heard yet.</string>
+    <string name="speech_mic_denied">Microphone access was not granted in Meta AI.</string>
 </resources>

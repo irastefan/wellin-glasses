@@ -68,6 +68,13 @@ class MainActivity : ComponentActivity() {
   private lateinit var cameraShot: Button
   private lateinit var recordButton: Button
   private lateinit var remove: Button
+  private lateinit var speechToggle: Button
+  private lateinit var speechStatus: TextView
+  private lateinit var speechPartial: TextView
+  private lateinit var speechLog: TextView
+  private lateinit var speechError: TextView
+  /** The DAT microphone-permission check or screen is running. */
+  private var micInFlight = false
 
   private var me: Session.Me? = null
   /** Connect was pressed and is waiting for Meta AI registration. */
@@ -102,6 +109,20 @@ class MainActivity : ComponentActivity() {
         connecting = false
         permissionInFlight = false
         render(GlassesState.status.value)
+      }
+
+  private val micPermission =
+      registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val ok =
+            Wearables.RequestPermissionContract().parseResult(result.resultCode, result.data).fold(
+                onSuccess = { it == PermissionStatus.Granted },
+                onFailure = { e, _ ->
+                  GlassesState.update { it.copy(speechError = "microphone permission: ${e.description}") }
+                  false
+                },
+            )
+        micInFlight = false
+        if (ok) GlassesVisionService.speech(this, true) else toast(R.string.speech_mic_denied)
       }
 
   private val pickPhoto =
@@ -270,6 +291,39 @@ class MainActivity : ComponentActivity() {
     previewImage.visibility = if (bmp == null) View.GONE else View.VISIBLE
   }
 
+  // MARK: - speech test
+
+  /** On: the DAT microphone permission (asked in Meta AI, only from this tap), then the service listens. */
+  private fun setSpeech(on: Boolean) {
+    if (!on) {
+      GlassesVisionService.speech(this, false)
+      return
+    }
+    if (micInFlight) return
+    if (!GlassesState.ensureInitialized(this)) {
+      toast(R.string.connect_error)
+      return
+    }
+    micInFlight = true
+    lifecycleScope.launch {
+      val granted =
+          Wearables.checkPermissionStatus(DatPermission.MICROPHONE).fold(
+              onSuccess = { it == PermissionStatus.Granted },
+              onFailure = { e, _ ->
+                Log.e(TAG, "checkPermissionStatus(microphone) failed: ${e.description}")
+                false
+              },
+          )
+      if (granted) {
+        micInFlight = false
+        GlassesVisionService.speech(this@MainActivity, true)
+        return@launch
+      }
+      Log.i(TAG, "asking Meta AI for the microphone permission")
+      micPermission.launch(Wearables.RequestPermissionContract().createIntent(this@MainActivity, DatPermission.MICROPHONE))
+    }
+  }
+
   // MARK: - screen
 
   private fun render(s: GlassesStatus) {
@@ -360,6 +414,23 @@ class MainActivity : ComponentActivity() {
           "■  " + getString(R.string.camera_record_stop, String.format(java.util.Locale.US, "%02d:%02d", sec / 60, sec % 60))
         } else "●  " + getString(R.string.camera_record_start)
     remove.isEnabled = signedIn
+
+    speechToggle.text = (if (s.speechOn) "■  " else "▶  ") + getString(if (s.speechOn) R.string.speech_stop else R.string.speech_start)
+    speechToggle.isEnabled = s.speechOn || registered
+    speechStatus.visibility = if (s.speechOn) View.VISIBLE else View.GONE
+    speechStatus.text =
+        getString(
+            when {
+              s.sessionState != "started" -> R.string.state_starting
+              s.speechState == "started" -> R.string.speech_listening
+              else -> R.string.speech_starting
+            }) + " · " + getString(R.string.speech_language, s.speechLocale ?: "?")
+    speechPartial.text = s.speechPartial?.let { "… $it" }.orEmpty()
+    speechPartial.visibility = if (s.speechOn && !s.speechPartial.isNullOrEmpty()) View.VISIBLE else View.GONE
+    speechLog.text = if (s.speechLines.isEmpty()) getString(R.string.speech_empty) else s.speechLines.joinToString("\n") { "> $it" }
+    speechLog.visibility = if (s.speechOn || s.speechLines.isNotEmpty()) View.VISIBLE else View.GONE
+    speechError.text = s.speechError.orEmpty()
+    speechError.visibility = if (s.speechError.isNullOrEmpty()) View.GONE else View.VISIBLE
   }
 
   private fun ago(at: Long?, now: Long): String {
@@ -570,6 +641,21 @@ class MainActivity : ComponentActivity() {
       previewToggle = button(R.string.camera_preview_start, filled = true) { setPreview(!GlassesState.status.value.previewOn) }
       cameraShot = button(R.string.camera_photo) { GlassesVisionService.cameraPhoto(this@MainActivity) }
       recordButton = button(R.string.camera_record_start, danger = true) { GlassesVisionService.record(this@MainActivity) }
+    }
+
+    // Speech test: what the glasses' own speech recognition hears, as text
+    card("speech.kt").apply {
+      text(17f, color = Ui.GREEN_BRIGHT, bold = true).setText(R.string.speech_title)
+      text(12.5f, color = Ui.MUTED, top = 6).apply { text = "// " + getString(R.string.speech_hint) }
+      speechToggle = button(R.string.speech_start, filled = true) { setSpeech(!GlassesState.status.value.speechOn) }
+      speechStatus = text(12f, color = Ui.MUTED, top = 12)
+      speechPartial = text(14f, color = Ui.AMBER, top = 10)
+      speechLog = text(14.5f, color = Ui.TEXT, top = 10).apply {
+        setTextIsSelectable(true)
+        setPadding(dp(12), dp(10), dp(12), dp(10))
+        background = rounded(0xFF0A0F14.toInt(), 10, 0x333DDC97)
+      }
+      speechError = text(11.5f, color = Ui.ROSE, top = 6)
     }
 
     // Test photo

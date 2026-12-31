@@ -19,6 +19,10 @@ and the same connector** as the main app; nothing in the backend is specific to 
   one: the service polls `GET /v1/connector/glasses/frame/request` every ~2 s. The photo (JPEG, long side
   1280, q80) goes to `POST /v1/connector/glasses/frame`. It turns itself off after 15 minutes without a
   look or a photo.
+- **Speech test** (experimental): "Start listening" asks Meta AI for the DAT microphone permission, adds
+  the DAT Speech capability to the same session and shows what the glasses' on-device recognition sends:
+  the reported language, partial text and final phrases (also in logcat). Nothing goes to the backend.
+  The phone's microphone is not used. Speech has to be enabled for the app in Wearables Developer Center.
 - **Last photo**: the screen shows the last photo sent (kept in memory only).
 - **Test photo**: send a gallery photo as if the glasses took it; "Delete" calls
   `DELETE /v1/connector/glasses/frame`.
