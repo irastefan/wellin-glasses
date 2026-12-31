@@ -26,6 +26,10 @@ import com.meta.wearable.dat.core.session.DeviceSession
 import com.meta.wearable.dat.core.session.DeviceSessionState
 import com.meta.wearable.dat.core.types.Permission
 import com.meta.wearable.dat.core.types.PermissionStatus
+import com.meta.wearable.dat.speech.Speech
+import com.meta.wearable.dat.speech.addSpeech
+import com.meta.wearable.dat.speech.removeSpeech
+import com.meta.wearable.dat.speech.types.SpeechState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -103,6 +107,19 @@ class GlassesVisionService : Service() {
       context.startForegroundService(Intent(context, GlassesVisionService::class.java).setAction(ACTION_RECORD))
     }
 
+    /**
+     * Speech test on/off: the glasses recognize speech themselves and send text. Turning it on also
+     * turns Vision on (speech needs the glasses session). Ask for the DAT microphone permission first.
+     */
+    fun speech(context: Context, on: Boolean) {
+      context.startForegroundService(
+          Intent(context, GlassesVisionService::class.java).setAction(ACTION_SPEECH).putExtra(EXTRA_ON, on))
+    }
+
+    private const val ACTION_SPEECH = "io.wellin.glasses.SPEECH"
+    private const val SPEECH_RESTART_MS = 1_500L
+    private const val SPEECH_RESTART_TRIES = 5
+    private const val SPEECH_LINES = 8
     private const val ACTION_PREVIEW = "io.wellin.glasses.PREVIEW"
     private const val ACTION_CAMERA_PHOTO = "io.wellin.glasses.CAMERA_PHOTO"
     private const val ACTION_RECORD = "io.wellin.glasses.RECORD"
@@ -118,6 +135,13 @@ class GlassesVisionService : Service() {
       val capture: suspend () -> PhotoData?,
       val stop: () -> Unit,
   )
+
+  /** The speech capability attached to [owner], with the jobs that read it. */
+  private class Listening(val speech: Speech, val owner: DeviceSession, val jobs: List<Job>)
+
+  private var speechWanted = false
+  private var listening: Listening? = null
+  private var speechAttaching = false
 
   private var previewWanted = false
   private var live: Live? = null
@@ -168,6 +192,22 @@ class GlassesVisionService : Service() {
           shutdown("user")
         }
       }
+      ACTION_SPEECH -> {
+        val on = intent.getBooleanExtra(EXTRA_ON, false)
+        if (on) {
+          speechWanted = true
+          if (!running) begin()
+          if (running) {
+            GlassesState.update { it.copy(speechOn = true, speechError = null) }
+            attachSpeech()
+          }
+        } else if (running) {
+          speechWanted = false
+          detachSpeech()
+        } else {
+          shutdown("user")
+        }
+      }
       ACTION_CAMERA_PHOTO -> if (running) cameraPhoto() else shutdown("user")
       ACTION_RECORD -> if (running) toggleRecording() else shutdown("user")
       else -> shutdown(intent?.getStringExtra(EXTRA_REASON) ?: "user")
@@ -205,11 +245,13 @@ class GlassesVisionService : Service() {
     Log.i(TAG, "vision off: $reason")
     running = false
     previewWanted = false
+    speechWanted = false
     closeSession()
     scope.cancel()
     releaseWakeLock()
     GlassesState.update {
-      it.copy(visionOn = false, capturing = false, sessionState = null, streamState = null, previewOn = false, recordingSince = null, stopReason = reason)
+      it.copy(visionOn = false, capturing = false, sessionState = null, streamState = null, previewOn = false, recordingSince = null, stopReason = reason,
+          speechOn = false, speechState = null, speechPartial = null)
     }
     stopForeground(STOP_FOREGROUND_REMOVE)
     stopSelf()
@@ -227,6 +269,7 @@ class GlassesVisionService : Service() {
               Log.i(TAG, "session: $state")
               GlassesState.update { it.copy(sessionState = state.name.lowercase()) }
               if (state == DeviceSessionState.STARTED && previewWanted && session === created) startLive()
+              if (state == DeviceSessionState.STARTED && speechWanted && session === created) attachSpeech()
               if (state == DeviceSessionState.STOPPED && session === created) {
                 closeSession()
                 retrySessionLater()
@@ -260,6 +303,7 @@ class GlassesVisionService : Service() {
 
   private fun closeSession() {
     stopLive(keepWanted = true)
+    detachSpeech(keepWanted = true)
     sessionJobs.forEach { it.cancel() }
     sessionJobs.clear()
     val s = session
@@ -271,6 +315,133 @@ class GlassesVisionService : Service() {
         Log.w(TAG, "session.stop", e)
       }
     }
+  }
+
+  // MARK: - speech test: the glasses recognize speech on the device and send text
+
+  /**
+   * Adds Speech to the session and starts it. Partial and final text, the state, the language the
+   * glasses report and errors go to [GlassesState] (the Speech card) and to logcat.
+   */
+  private fun attachSpeech() {
+    if (!running || !speechWanted || listening != null || speechAttaching) return
+    val active = session ?: return
+    if (active.state.value != DeviceSessionState.STARTED) return
+    speechAttaching = true
+    scope.launch {
+      try {
+        val granted =
+            Wearables.checkPermissionStatus(Permission.MICROPHONE).fold(
+                onSuccess = { it == PermissionStatus.Granted },
+                onFailure = { error, _ ->
+                  Log.e(TAG, "checkPermissionStatus(microphone) failed: ${error.description}")
+                  false
+                },
+            )
+        if (!running || !speechWanted || listening != null || session !== active) return@launch
+        if (!granted) {
+          speechFail("microphone permission is not granted in Meta AI")
+          return@launch
+        }
+        Log.i(TAG, "speech: adding")
+        val speech =
+            active.addSpeech().fold(
+                onSuccess = { it },
+                onFailure = { error, cause ->
+                  Log.e(TAG, "addSpeech failed: ${error.description}", cause)
+                  speechFail("add: ${error.description}")
+                  null
+                },
+            ) ?: return@launch
+        val jobs = mutableListOf<Job>()
+        jobs += scope.launch {
+          speech.transcriptions.collect { result ->
+            result ?: return@collect
+            lastShotAt = System.currentTimeMillis() // someone is talking: not idle
+            if (result.isFinal) {
+              val percent = if (result.confidence >= 0f) " (${(result.confidence * 100).toInt()}%)" else ""
+              Log.i(TAG, "speech final$percent: ${result.text}")
+              GlassesState.update {
+                it.copy(speechPartial = null, speechLines = (listOf(result.text + percent) + it.speechLines).take(SPEECH_LINES))
+              }
+            } else {
+              Log.i(TAG, "speech partial: ${result.text}")
+              GlassesState.update { it.copy(speechPartial = result.text) }
+            }
+          }
+        }
+        jobs += scope.launch {
+          var wasStarted = false
+          speech.state.collect { state ->
+            Log.i(TAG, "speech: $state")
+            GlassesState.update { it.copy(speechState = state.name.lowercase()) }
+            if (state == SpeechState.STARTED) wasStarted = true
+            // A photo (or the glasses themselves) can put the recognizer down: start it again.
+            if (state == SpeechState.STOPPED && wasStarted) {
+              wasStarted = false
+              restartSpeech(speech)
+            }
+          }
+        }
+        jobs += scope.launch {
+          speech.locale.collect { locale ->
+            Log.i(TAG, "speech locale: $locale")
+            GlassesState.update { it.copy(speechLocale = locale?.toString()) }
+          }
+        }
+        jobs += scope.launch {
+          speech.errors.collect { error ->
+            if (error == null) return@collect
+            Log.e(TAG, "speech error: ${error.description}")
+            GlassesState.update { it.copy(speechError = error.description) }
+          }
+        }
+        jobs += scope.launch {
+          speech.errorDetails.collect { details -> if (details != null) Log.e(TAG, "speech error details: $details") }
+        }
+        listening = Listening(speech, active, jobs)
+        speech.start().onFailure { error, cause ->
+          Log.e(TAG, "speech.start failed: ${error.description}", cause)
+          speechFail("start: ${error.description}")
+        }
+      } finally {
+        speechAttaching = false
+      }
+    }
+  }
+
+  private fun restartSpeech(speech: Speech) {
+    scope.launch {
+      repeat(SPEECH_RESTART_TRIES) { attempt ->
+        delay(SPEECH_RESTART_MS)
+        shooting.withLock {} // let a photo finish first
+        if (!running || !speechWanted || listening?.speech !== speech) return@launch
+        if (speech.state.value != SpeechState.STOPPED) return@launch
+        Log.i(TAG, "speech: stopped by itself, starting again (${attempt + 1} of $SPEECH_RESTART_TRIES)")
+        speech.start()
+      }
+    }
+  }
+
+  private fun detachSpeech(keepWanted: Boolean = false) {
+    val l = listening
+    listening = null
+    if (l != null) {
+      l.jobs.forEach { it.cancel() }
+      try {
+        l.speech.stop()
+        if (l.owner.state.value != DeviceSessionState.STOPPED) l.owner.removeSpeech()
+      } catch (e: Exception) {
+        Log.w(TAG, "speech stop/remove", e)
+      }
+      Log.i(TAG, "speech: removed")
+    }
+    GlassesState.update { it.copy(speechOn = keepWanted && speechWanted, speechState = null, speechPartial = null) }
+  }
+
+  private fun speechFail(message: String) {
+    Log.e(TAG, "speech: $message")
+    GlassesState.update { it.copy(speechError = message) }
   }
 
   // MARK: - one photo

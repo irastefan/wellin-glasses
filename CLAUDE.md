@@ -1,6 +1,6 @@
 # CLAUDE.md — wellin-glasses
 
-Test Android app (Kotlin, no Compose, Meta Wearables DAT 1.1.0) that sends Meta glasses photos to the
+Test Android app (Kotlin, no Compose, Meta Wearables DAT 1.1.0: core, camera, speech) that sends Meta glasses photos to the
 Wellin backend (`foodieai`) for the connector tool `glasses_look`. See `README.md`.
 
 - Same backend, account and connector as the main app; no backend code here. Docs of record:

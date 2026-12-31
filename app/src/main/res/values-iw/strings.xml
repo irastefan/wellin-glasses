@@ -58,4 +58,13 @@
     <string name="camera_photo_saved">התמונה נשמרה בגלריה</string>
     <string name="camera_video_saved">הווידאו נשמר בגלריה</string>
     <string name="camera_save_error">לא ניתן לשמור בגלריה.</string>
+    <string name="speech_title">בדיקת דיבור</string>
+    <string name="speech_hint">המשקפיים מזהים את מה שאומרים ושולחים לכאן טקסט. אמרו משפט ובדקו מה התקבל. זה גם מפעיל את הראייה.</string>
+    <string name="speech_start">להתחיל להקשיב</string>
+    <string name="speech_stop">להפסיק</string>
+    <string name="speech_listening">מקשיב</string>
+    <string name="speech_starting">מפעיל זיהוי דיבור…</string>
+    <string name="speech_language">שפה: %1$s</string>
+    <string name="speech_empty">עדיין לא נשמע דבר.</string>
+    <string name="speech_mic_denied">לא ניתנה גישה למיקרופון ב-Meta AI.</string>
 </resources>

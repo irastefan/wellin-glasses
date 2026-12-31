@@ -58,4 +58,13 @@
     <string name="camera_photo_saved">Фото сохранено в галерею</string>
     <string name="camera_video_saved">Видео сохранено в галерею</string>
     <string name="camera_save_error">Не удалось сохранить в галерею.</string>
+    <string name="speech_title">Тест речи</string>
+    <string name="speech_hint">Очки сами распознают, что вы говорите, и присылают сюда текст. Скажите фразу и посмотрите, что получилось. Заодно включает Зрение.</string>
+    <string name="speech_start">Начать слушать</string>
+    <string name="speech_stop">Остановить</string>
+    <string name="speech_listening">Слушаю</string>
+    <string name="speech_starting">Запускаю речь…</string>
+    <string name="speech_language">язык: %1$s</string>
+    <string name="speech_empty">Пока ничего не услышано.</string>
+    <string name="speech_mic_denied">Доступ к микрофону не выдан в Meta AI.</string>
 </resources>
