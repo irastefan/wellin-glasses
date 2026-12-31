@@ -24,6 +24,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
+/** One heard phrase and, when it was sent, what the Wellin agent answered. */
+data class PhoneSpeechLine(val id: Long, val text: String, val reply: String? = null)
+
 /** What the "Speech test (phone)" card shows. */
 data class PhoneSpeechStatus(
     val on: Boolean = false,
@@ -35,7 +38,16 @@ data class PhoneSpeechStatus(
     val level: Int = 0,
     val partial: String? = null,
     /** The last finished phrases, newest first. */
-    val lines: List<String> = emptyList(),
+    val lines: List<PhoneSpeechLine> = emptyList(),
+    /** Which finished phrases go to the Wellin agent. */
+    val agentMode: PhoneSpeech.AgentMode = PhoneSpeech.AgentMode.OFF,
+    /** "Привет, Клод" opens the phone's voice assistant. */
+    val wake: Boolean = false,
+    val method: AssistantLauncher.Method = AssistantLauncher.Method.VOICE_COMMAND,
+    /** Listening is put down while the assistant (or another app) uses the microphone. */
+    val paused: Boolean = false,
+    /** What the last try to open the assistant did. */
+    val launchResult: String? = null,
     val error: String? = null,
 )
 
@@ -48,10 +60,21 @@ data class PhoneSpeechStatus(
  * - direct: the Bluetooth microphone is made the phone's call microphone and the recognizer listens
  *   by itself.
  *
- * A test: it runs only while the screen is open. Call everything from the main thread.
+ * [VoiceService] keeps it going with the phone locked. Call everything from the main thread.
  */
 object PhoneSpeech {
+  /** OFF: nothing is sent. WORD: only phrases that start with "Велин". ALL: every phrase. */
+  enum class AgentMode { OFF, WORD, ALL }
+
   const val LANGUAGE = "ru-RU"
+  /** "Велин, …" (however the recognizer spells it): the rest of the phrase goes to the agent. */
+  private val AGENT_WORD = Regex("^\\s*(в[еэ]лл?[иеэ]н[а-яё]*|wel+in[a-z]*)[\\s,.!:—-]*", RegexOption.IGNORE_CASE)
+  /** "Привет, Клод" / "Эй, Клод" / "Окей, Клод". */
+  private val WAKE_PHRASE =
+      Regex("(?<![а-яёa-z])(привет|эй|хей|окей|ок|hey|hi|ok)[\\s,.!]*(кло[дт][а-яё]*|клауд[а-яё]*|claude)", RegexOption.IGNORE_CASE)
+  private const val WAKE_AGAIN_MS = 8_000L
+  private const val PAUSE_FIRST_CHECK_MS = 10_000L
+  private const val PAUSE_CHECK_MS = 3_000L
   private const val RATE = 16_000
   private const val LINES = 8
   private const val RESTART_MS = 400L
@@ -69,14 +92,122 @@ object PhoneSpeech {
   private var reader: Thread? = null
   @Volatile private var pipeOut: OutputStream? = null
   private var pipeIn: ParcelFileDescriptor? = null
+  /** Phrases go to the agent one at a time, in the order they were said. */
+  private val agentQueue = java.util.concurrent.Executors.newSingleThreadExecutor()
+  @Volatile private var conversationId: String? = null
+  private var nextLineId = 0L
+
+  fun nextAgentMode() {
+    conversationId = null
+    _status.update { it.copy(agentMode = AgentMode.values().let { all -> all[(it.agentMode.ordinal + 1) % all.size] }) }
+  }
+
+  fun setWake(on: Boolean) = _status.update { it.copy(wake = on) }
+
+  fun nextMethod() {
+    val all = AssistantLauncher.Method.values()
+    _status.update { it.copy(method = all[(it.method.ordinal + 1) % all.size]) }
+  }
+
+  /**
+   * Opens the assistant the chosen way. While it talks, this test lets go of the microphone and comes
+   * back when no app is recording any more.
+   */
+  fun launchAssistant(context: Context) {
+    val ctx = context.applicationContext
+    val wasListening = running && !paused
+    if (wasListening) pause()
+    val result = AssistantLauncher.launch(ctx, _status.value.method)
+    _status.update { it.copy(launchResult = "${it.method.label}: $result") }
+    if (wasListening) main.postDelayed({ resumeWhenMicFree(0) }, PAUSE_FIRST_CHECK_MS)
+  }
+
+  @Volatile private var paused = false
+  private var lastWakeAt = 0L
+
+  private fun pause() {
+    paused = true
+    main.removeCallbacksAndMessages(null)
+    releaseCapture()
+    Log.i(TAG, "phone speech: paused for the assistant")
+    _status.update { it.copy(paused = true, partial = null, level = 0) }
+  }
+
+  private fun resumeWhenMicFree(quietChecks: Int) {
+    if (!running || !paused) return
+    val ctx = app ?: return
+    val busy =
+        try {
+          ctx.getSystemService(AudioManager::class.java).activeRecordingConfigurations.isNotEmpty()
+        } catch (_: Exception) {
+          false
+        }
+    if (busy || quietChecks < 1) {
+      main.postDelayed({ resumeWhenMicFree(if (busy) 0 else quietChecks + 1) }, PAUSE_CHECK_MS)
+      return
+    }
+    paused = false
+    Log.i(TAG, "phone speech: microphone is free, listening again")
+    _status.update { it.copy(paused = false) }
+    if (!beginCapture(ctx)) stop()
+  }
+
+  /** A finished (or half-said) phrase: is it the wake phrase? Opens the assistant at most once per few seconds. */
+  private fun wakeIfAsked(text: String): Boolean {
+    if (!_status.value.wake || !WAKE_PHRASE.containsMatchIn(text)) return false
+    val now = System.currentTimeMillis()
+    if (now - lastWakeAt < WAKE_AGAIN_MS) return true
+    lastWakeAt = now
+    app?.let { launchAssistant(it) }
+    return true
+  }
+
+  /** What to send to the agent for this phrase under the current mode, or null. */
+  private fun forAgent(text: String): String? =
+      when (_status.value.agentMode) {
+        AgentMode.OFF -> null
+        AgentMode.ALL -> text
+        AgentMode.WORD -> AGENT_WORD.find(text)?.let { text.substring(it.range.last + 1).trim() }?.takeIf { it.isNotEmpty() }
+      }
+
+  private fun sendToAgent(lineId: Long, phrase: String) {
+    setReply(lineId, "…")
+    agentQueue.execute {
+      val token = GlassesConfig.accessToken
+      val reply =
+          if (token == null) AgentClient.Reply(false, "sign in first")
+          else
+              try {
+                AgentClient.send(GlassesConfig.apiBaseUrl, token, phrase, conversationId)
+              } catch (e: Exception) {
+                AgentClient.Reply(false, e.javaClass.simpleName + ": " + (e.message ?: ""))
+              }
+      if (reply.conversationId != null) conversationId = reply.conversationId
+      Log.i(TAG, "phone speech → agent: ok=${reply.ok} waiting=${reply.waiting} ${reply.text.take(120)}")
+      setReply(
+          lineId,
+          when {
+            !reply.ok -> "✗ ${reply.text}"
+            reply.waiting -> "⏸ " + reply.text.ifBlank { "" }
+            else -> "✓ ${reply.text}"
+          })
+    }
+  }
+
+  private fun setReply(lineId: Long, reply: String) {
+    _status.update { s -> s.copy(lines = s.lines.map { if (it.id == lineId) it.copy(reply = reply) else it }) }
+  }
   @Volatile private var running = false
 
   /** Switch between feed and direct; restarts the test when it is on. */
   fun setFeed(context: Context, feed: Boolean) {
-    val wasOn = running
-    if (wasOn) stop()
-    _status.update { it.copy(feed = feed && canFeed) }
-    if (wasOn) start(context)
+    val listening = running && !paused
+    if (listening) {
+      main.removeCallbacksAndMessages(null)
+      releaseCapture()
+    }
+    _status.update { it.copy(feed = feed && canFeed, partial = null, level = 0) }
+    if (listening && !beginCapture(context.applicationContext)) stop()
   }
 
   /** Needs RECORD_AUDIO and BLUETOOTH_CONNECT granted. */
@@ -89,14 +220,24 @@ object PhoneSpeech {
       fail("no speech recognition service on this phone")
       return
     }
+    paused = false
+    running = true
+    if (!beginCapture(ctx)) {
+      running = false
+      return
+    }
+    _status.update { it.copy(on = true, paused = false) }
+  }
+
+  /** Routes the glasses' microphone, starts recording (feed) and the recognizer. False: no headset. */
+  private fun beginCapture(ctx: Context): Boolean {
     val audio = ctx.getSystemService(AudioManager::class.java)
     val device = routeToHeadset(audio)
     if (device == null) {
       fail("no Bluetooth headset microphone found: are the glasses connected to the phone?")
-      return
+      return false
     }
-    running = true
-    _status.update { it.copy(on = true, mic = device.productName?.toString()) }
+    _status.update { it.copy(mic = device.productName?.toString()) }
     Log.i(TAG, "phone speech: on, mic=${device.productName} type=${device.type} feed=${_status.value.feed}")
     if (_status.value.feed && !startRecording(device)) {
       Log.w(TAG, "phone speech: recording failed, the recognizer listens by itself")
@@ -104,12 +245,21 @@ object PhoneSpeech {
     }
     recognizer = SpeechRecognizer.createSpeechRecognizer(ctx).apply { setRecognitionListener(listener) }
     listen()
+    return true
   }
 
   fun stop() {
     val wasRunning = running
     running = false
+    paused = false
     main.removeCallbacksAndMessages(null)
+    releaseCapture()
+    if (wasRunning) Log.i(TAG, "phone speech: off")
+    _status.update { it.copy(on = false, paused = false, partial = null, level = 0) }
+  }
+
+  /** Lets go of the recognizer, the recording and the Bluetooth microphone. */
+  private fun releaseCapture() {
     try { recognizer?.destroy() } catch (e: Exception) { Log.w(TAG, "phone speech: destroy", e) }
     recognizer = null
     try { record?.stop() } catch (_: Exception) {}
@@ -131,8 +281,6 @@ object PhoneSpeech {
         Log.w(TAG, "phone speech: audio reset", e)
       }
     }
-    if (wasRunning) Log.i(TAG, "phone speech: off")
-    _status.update { it.copy(on = false, partial = null, level = 0) }
   }
 
   /** Makes the Bluetooth headset (the glasses) the phone's call microphone; null when there is none. */
@@ -192,7 +340,7 @@ object PhoneSpeech {
           Thread({
                 val buffer = ByteArray(3_200) // 100 ms
                 var shownAt = 0L
-                while (running) {
+                while (running && !paused) {
                   val n = rec.read(buffer, 0, buffer.size)
                   if (n <= 0) break
                   try {
@@ -237,7 +385,7 @@ object PhoneSpeech {
 
   /** One phrase; [listener] calls it again after every result or error while the test is on. */
   private fun listen() {
-    if (!running) return
+    if (!running || paused) return
     val ctx = app ?: return
     val intent =
         Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -269,7 +417,7 @@ object PhoneSpeech {
   }
 
   private fun again(delayMs: Long) {
-    if (running) main.postDelayed({ listen() }, delayMs)
+    if (running && !paused) main.postDelayed({ listen() }, delayMs)
   }
 
   private fun fail(message: String) {
@@ -315,19 +463,23 @@ object PhoneSpeech {
           val score = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)?.firstOrNull()
           val percent = if (score != null && score >= 0f) " (${(score * 100).toInt()}%)" else ""
           Log.i(TAG, "phone speech final$percent: $text")
+          val id = nextLineId++
           _status.update {
             it.copy(
                 partial = null,
                 error = null,
-                lines = if (text.isBlank()) it.lines else (listOf(text + percent) + it.lines).take(LINES),
+                lines = if (text.isBlank()) it.lines else (listOf(PhoneSpeechLine(id, text + percent)) + it.lines).take(LINES),
             )
           }
+          if (text.isNotBlank() && !wakeIfAsked(text)) forAgent(text)?.let { sendToAgent(id, it) }
           again(RESTART_MS)
         }
 
         override fun onPartialResults(partialResults: Bundle?) {
           val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-          if (!text.isNullOrBlank()) _status.update { it.copy(partial = text) }
+          if (text.isNullOrBlank()) return
+          _status.update { it.copy(partial = text) }
+          wakeIfAsked(text)
         }
 
         override fun onEvent(eventType: Int, params: Bundle?) {}

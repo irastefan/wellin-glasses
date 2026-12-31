@@ -75,6 +75,12 @@ class MainActivity : ComponentActivity() {
   private lateinit var speechError: TextView
   private lateinit var phoneToggle: Button
   private lateinit var phoneMode: Button
+  private lateinit var phoneAgent: Button
+  private lateinit var assistantWake: Button
+  private lateinit var assistantMethod: Button
+  private lateinit var assistantOverlay: Button
+  private lateinit var assistantInfo: TextView
+  private val assistantName: String by lazy { AssistantLauncher.assistantPackage(this) ?: "?" }
   private lateinit var phoneStatus: TextView
   private lateinit var phonePartial: TextView
   private lateinit var phoneLog: TextView
@@ -119,7 +125,7 @@ class MainActivity : ComponentActivity() {
 
   private val phoneMicPermission =
       registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
-        if (granted.values.all { it }) PhoneSpeech.start(this) else toast(R.string.phone_speech_denied)
+        if (granted.values.all { it }) VoiceService.start(this) else toast(R.string.phone_speech_denied)
       }
 
   private val micPermission =
@@ -307,7 +313,7 @@ class MainActivity : ComponentActivity() {
 
   private fun setPhoneSpeech(on: Boolean) {
     if (!on) {
-      PhoneSpeech.stop()
+      VoiceService.stop(this)
       return
     }
     val needed =
@@ -315,30 +321,49 @@ class MainActivity : ComponentActivity() {
           add(Manifest.permission.RECORD_AUDIO)
           if (Build.VERSION.SDK_INT >= 31) add(Manifest.permission.BLUETOOTH_CONNECT)
         }.filterNot { hasPermission(it) }
-    if (needed.isEmpty()) PhoneSpeech.start(this) else phoneMicPermission.launch(needed.toTypedArray())
+    if (needed.isEmpty()) VoiceService.start(this) else phoneMicPermission.launch(needed.toTypedArray())
   }
 
   private fun renderPhoneSpeech(p: PhoneSpeechStatus) {
     phoneToggle.text = (if (p.on) "■  " else "▶  ") + getString(if (p.on) R.string.speech_stop else R.string.speech_start)
     phoneMode.text = getString(if (p.feed) R.string.phone_speech_mode_feed else R.string.phone_speech_mode_direct)
     phoneMode.visibility = if (PhoneSpeech.canFeed) View.VISIBLE else View.GONE
-    phoneStatus.visibility = if (p.on) View.VISIBLE else View.GONE
+    phoneStatus.visibility = if (p.on && !p.paused) View.VISIBLE else View.GONE
     phoneStatus.text =
         getString(R.string.phone_speech_mic, p.mic ?: "?") + " · " +
             getString(R.string.speech_language, PhoneSpeech.LANGUAGE) + "\n" +
             getString(R.string.phone_speech_level, "█".repeat(p.level / 10).padEnd(10, '░'))
     phonePartial.text = p.partial?.let { "… $it" }.orEmpty()
     phonePartial.visibility = if (p.on && !p.partial.isNullOrEmpty()) View.VISIBLE else View.GONE
-    phoneLog.text = if (p.lines.isEmpty()) getString(R.string.speech_empty) else p.lines.joinToString("\n") { "> $it" }
+    phoneAgent.text =
+        getString(
+            when (p.agentMode) {
+              PhoneSpeech.AgentMode.OFF -> R.string.phone_speech_agent_off
+              PhoneSpeech.AgentMode.WORD -> R.string.phone_speech_agent_word
+              PhoneSpeech.AgentMode.ALL -> R.string.phone_speech_agent_on
+            })
+    assistantWake.text = getString(if (p.wake) R.string.assistant_wake_on else R.string.assistant_wake_off)
+    assistantMethod.text = getString(R.string.assistant_method, p.method.label)
+    assistantOverlay.visibility = if (android.provider.Settings.canDrawOverlays(this)) View.GONE else View.VISIBLE
+    assistantInfo.text =
+        getString(R.string.assistant_app, assistantName) +
+            (if (p.paused) "\n" + getString(R.string.assistant_paused) else "") +
+            (p.launchResult?.let { "\n$it" } ?: "")
+    phoneLog.text =
+        if (p.lines.isEmpty()) getString(R.string.speech_empty)
+        else
+            p.lines.joinToString("\n") { line ->
+              val reply =
+                  when {
+                    line.reply == null -> ""
+                    line.reply.startsWith("⏸") -> "\n   " + line.reply.trim() + " " + getString(R.string.phone_speech_agent_waiting)
+                    else -> "\n   " + line.reply
+                  }
+              "> ${line.text}$reply"
+            }
     phoneLog.visibility = if (p.on || p.lines.isNotEmpty()) View.VISIBLE else View.GONE
     phoneError.text = p.error.orEmpty()
     phoneError.visibility = if (p.error.isNullOrEmpty()) View.GONE else View.VISIBLE
-  }
-
-  override fun onStop() {
-    super.onStop()
-    // A test: it listens only while the screen is open.
-    PhoneSpeech.stop()
   }
 
   // MARK: - speech test
@@ -716,6 +741,9 @@ class MainActivity : ComponentActivity() {
       phoneMode = button(R.string.phone_speech_mode_feed, filled = false) {
         PhoneSpeech.setFeed(this@MainActivity, !PhoneSpeech.status.value.feed)
       }
+      phoneAgent = button(R.string.phone_speech_agent_off, filled = false) {
+        PhoneSpeech.nextAgentMode()
+      }
       phoneStatus = text(12f, color = Ui.MUTED, top = 12)
       phonePartial = text(14f, color = Ui.AMBER, top = 10)
       phoneLog = text(14.5f, color = Ui.TEXT, top = 10).apply {
@@ -724,6 +752,20 @@ class MainActivity : ComponentActivity() {
         background = rounded(0xFF0A0F14.toInt(), 10, 0x333DDC97)
       }
       phoneError = text(11.5f, color = Ui.ROSE, top = 6)
+    }
+
+    // Assistant test: "Привет, Клод" (or a button) opens the phone's voice assistant, six ways to try
+    card("assistant.kt").apply {
+      text(17f, color = Ui.GREEN_BRIGHT, bold = true).setText(R.string.assistant_title)
+      text(12.5f, color = Ui.MUTED, top = 6).apply { text = "// " + getString(R.string.assistant_hint) }
+      assistantMethod = button(R.string.assistant_title, filled = false) { PhoneSpeech.nextMethod() }
+      button(R.string.assistant_launch, filled = true) { PhoneSpeech.launchAssistant(this@MainActivity) }
+      assistantWake = button(R.string.assistant_wake_off, filled = false) { PhoneSpeech.setWake(!PhoneSpeech.status.value.wake) }
+      assistantOverlay = button(R.string.assistant_overlay, filled = false) {
+        startActivity(
+            Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName")))
+      }
+      assistantInfo = text(12f, color = Ui.MUTED, top = 12)
     }
 
     // Test photo

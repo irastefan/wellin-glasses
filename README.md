@@ -27,7 +27,16 @@ and the same connector** as the main app; nothing in the backend is specific to 
   glasses as the Bluetooth headset microphone and Android's speech recognizer (`ru-RU`). Shows the
   microphone in use, its level, partial text and final phrases. "Source" switches between the app recording
   the Bluetooth microphone and handing the audio to the recognizer (Android 13+), and the recognizer
-  listening by itself. Runs only while the screen is open. Needs `RECORD_AUDIO`.
+  listening by itself. `VoiceService` (a foreground service of the microphone kind) keeps it going with the
+  phone locked. Needs `RECORD_AUDIO`.
+  "Send to the Wellin agent" (off / after the word «Велин» / every phrase) posts the phrase to the app's own agent
+  (`POST /agent/jobs`, `context.source = glasses-voice`) and shows its answer under the phrase. Whether a
+  change is applied at once or waits as a card in Wellin follows the account's "Auto-confirm actions".
+- **Assistant launch test**: opens the phone's digital assistant (e.g. Claude) the way the side button
+  does, six ways (`VOICE_COMMAND`, `ASSIST`, `VOICE_ASSIST`, `VOICE_SEARCH_HANDS_FREE`, the assistant's
+  launcher, a headset long press). A button tries the chosen way; with the phrase on, saying
+  «Привет, Клод» into the glasses does. Listening lets go of the microphone and returns when no app is
+  recording. Opening from the background needs "Display over other apps".
 - **Last photo**: the screen shows the last photo sent (kept in memory only).
 - **Test photo**: send a gallery photo as if the glasses took it; "Delete" calls
   `DELETE /v1/connector/glasses/frame`.

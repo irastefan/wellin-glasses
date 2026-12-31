@@ -68,10 +68,26 @@
     <string name="speech_empty">Nothing heard yet.</string>
     <string name="speech_mic_denied">Microphone access was not granted in Meta AI.</string>
     <string name="phone_speech_title">Speech test (phone, Russian)</string>
-    <string name="phone_speech_hint">The glasses work as a Bluetooth microphone and the phone turns your speech into text, in Russian. Keep this screen open and say a phrase. Check that Vision stays on.</string>
+    <string name="phone_speech_hint">The glasses work as a Bluetooth microphone and the phone turns your speech into text, in Russian. It goes on with the phone locked, until you stop it here or in the notification.</string>
     <string name="phone_speech_mode_feed">Source: app records the glasses</string>
     <string name="phone_speech_mode_direct">Source: recognizer listens itself</string>
     <string name="phone_speech_mic">mic: %1$s</string>
     <string name="phone_speech_level">level: %1$s</string>
     <string name="phone_speech_denied">Microphone access was not granted.</string>
+    <string name="phone_speech_agent_off">Send to the Wellin agent: off</string>
+    <string name="phone_speech_agent_on">Send to the Wellin agent: EVERY phrase</string>
+    <string name="phone_speech_agent_waiting">(a card waits for you in Wellin)</string>
+    <string name="phone_speech_agent_word">Send to the Wellin agent: after the word «Велин»</string>
+    <string name="voice_channel_name">Voice from the glasses</string>
+    <string name="voice_notification_title">Listening through the glasses</string>
+    <string name="voice_notification_text">Speech from the microphone of the glasses is turned into text</string>
+    <string name="assistant_title">Assistant launch test</string>
+    <string name="assistant_hint">Opens the voice assistant of the phone (the one set as the digital assistant app), like the side button. Six ways: try each with the button, then switch the phrase on. With listening on, say «Привет, Клод».</string>
+    <string name="assistant_method">Way: %1$s</string>
+    <string name="assistant_launch">Open the assistant now</string>
+    <string name="assistant_wake_off">«Привет, Клод» opens it: off</string>
+    <string name="assistant_wake_on">«Привет, Клод» opens it: ON</string>
+    <string name="assistant_overlay">Allow opening from the background</string>
+    <string name="assistant_app">assistant: %1$s</string>
+    <string name="assistant_paused">listening is paused while the assistant has the microphone</string>
 </resources>
