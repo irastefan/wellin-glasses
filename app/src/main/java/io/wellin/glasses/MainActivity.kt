@@ -73,6 +73,12 @@ class MainActivity : ComponentActivity() {
   private lateinit var speechPartial: TextView
   private lateinit var speechLog: TextView
   private lateinit var speechError: TextView
+  private lateinit var phoneToggle: Button
+  private lateinit var phoneMode: Button
+  private lateinit var phoneStatus: TextView
+  private lateinit var phonePartial: TextView
+  private lateinit var phoneLog: TextView
+  private lateinit var phoneError: TextView
   /** The DAT microphone-permission check or screen is running. */
   private var micInFlight = false
 
@@ -109,6 +115,11 @@ class MainActivity : ComponentActivity() {
         connecting = false
         permissionInFlight = false
         render(GlassesState.status.value)
+      }
+
+  private val phoneMicPermission =
+      registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        if (granted.values.all { it }) PhoneSpeech.start(this) else toast(R.string.phone_speech_denied)
       }
 
   private val micPermission =
@@ -153,6 +164,7 @@ class MainActivity : ComponentActivity() {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
         launch { GlassesState.status.collect { s -> render(s); maybeContinueAfterRegistration(s) } }
         launch { GlassesPreview.frame.collect { bmp -> showPreview(bmp) } }
+        launch { PhoneSpeech.status.collect { renderPhoneSpeech(it) } }
         // "5 s ago" and the recording time keep counting.
         launch { while (true) { delay(1_000); render(GlassesState.status.value) } }
       }
@@ -289,6 +301,44 @@ class MainActivity : ComponentActivity() {
     if (!::previewImage.isInitialized) return
     previewImage.setImageBitmap(bmp)
     previewImage.visibility = if (bmp == null) View.GONE else View.VISIBLE
+  }
+
+  // MARK: - speech test on the phone (the glasses are the Bluetooth microphone)
+
+  private fun setPhoneSpeech(on: Boolean) {
+    if (!on) {
+      PhoneSpeech.stop()
+      return
+    }
+    val needed =
+        buildList {
+          add(Manifest.permission.RECORD_AUDIO)
+          if (Build.VERSION.SDK_INT >= 31) add(Manifest.permission.BLUETOOTH_CONNECT)
+        }.filterNot { hasPermission(it) }
+    if (needed.isEmpty()) PhoneSpeech.start(this) else phoneMicPermission.launch(needed.toTypedArray())
+  }
+
+  private fun renderPhoneSpeech(p: PhoneSpeechStatus) {
+    phoneToggle.text = (if (p.on) "■  " else "▶  ") + getString(if (p.on) R.string.speech_stop else R.string.speech_start)
+    phoneMode.text = getString(if (p.feed) R.string.phone_speech_mode_feed else R.string.phone_speech_mode_direct)
+    phoneMode.visibility = if (PhoneSpeech.canFeed) View.VISIBLE else View.GONE
+    phoneStatus.visibility = if (p.on) View.VISIBLE else View.GONE
+    phoneStatus.text =
+        getString(R.string.phone_speech_mic, p.mic ?: "?") + " · " +
+            getString(R.string.speech_language, PhoneSpeech.LANGUAGE) + "\n" +
+            getString(R.string.phone_speech_level, "█".repeat(p.level / 10).padEnd(10, '░'))
+    phonePartial.text = p.partial?.let { "… $it" }.orEmpty()
+    phonePartial.visibility = if (p.on && !p.partial.isNullOrEmpty()) View.VISIBLE else View.GONE
+    phoneLog.text = if (p.lines.isEmpty()) getString(R.string.speech_empty) else p.lines.joinToString("\n") { "> $it" }
+    phoneLog.visibility = if (p.on || p.lines.isNotEmpty()) View.VISIBLE else View.GONE
+    phoneError.text = p.error.orEmpty()
+    phoneError.visibility = if (p.error.isNullOrEmpty()) View.GONE else View.VISIBLE
+  }
+
+  override fun onStop() {
+    super.onStop()
+    // A test: it listens only while the screen is open.
+    PhoneSpeech.stop()
   }
 
   // MARK: - speech test
@@ -656,6 +706,24 @@ class MainActivity : ComponentActivity() {
         background = rounded(0xFF0A0F14.toInt(), 10, 0x333DDC97)
       }
       speechError = text(11.5f, color = Ui.ROSE, top = 6)
+    }
+
+    // Speech test on the phone: the glasses' microphone over Bluetooth, Android's recognizer (Russian)
+    card("phone_speech.kt").apply {
+      text(17f, color = Ui.GREEN_BRIGHT, bold = true).setText(R.string.phone_speech_title)
+      text(12.5f, color = Ui.MUTED, top = 6).apply { text = "// " + getString(R.string.phone_speech_hint) }
+      phoneToggle = button(R.string.speech_start, filled = true) { setPhoneSpeech(!PhoneSpeech.status.value.on) }
+      phoneMode = button(R.string.phone_speech_mode_feed, filled = false) {
+        PhoneSpeech.setFeed(this@MainActivity, !PhoneSpeech.status.value.feed)
+      }
+      phoneStatus = text(12f, color = Ui.MUTED, top = 12)
+      phonePartial = text(14f, color = Ui.AMBER, top = 10)
+      phoneLog = text(14.5f, color = Ui.TEXT, top = 10).apply {
+        setTextIsSelectable(true)
+        setPadding(dp(12), dp(10), dp(12), dp(10))
+        background = rounded(0xFF0A0F14.toInt(), 10, 0x333DDC97)
+      }
+      phoneError = text(11.5f, color = Ui.ROSE, top = 6)
     }
 
     // Test photo

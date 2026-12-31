@@ -23,6 +23,11 @@ and the same connector** as the main app; nothing in the backend is specific to 
   the DAT Speech capability to the same session and shows what the glasses' on-device recognition sends:
   the reported language, partial text and final phrases (also in logcat). Nothing goes to the backend.
   The phone's microphone is not used. Speech has to be enabled for the app in Wearables Developer Center.
+- **Speech test (phone, Russian)**: the glasses' own recognizer only does English, so this one uses the
+  glasses as the Bluetooth headset microphone and Android's speech recognizer (`ru-RU`). Shows the
+  microphone in use, its level, partial text and final phrases. "Source" switches between the app recording
+  the Bluetooth microphone and handing the audio to the recognizer (Android 13+), and the recognizer
+  listening by itself. Runs only while the screen is open. Needs `RECORD_AUDIO`.
 - **Last photo**: the screen shows the last photo sent (kept in memory only).
 - **Test photo**: send a gallery photo as if the glasses took it; "Delete" calls
   `DELETE /v1/connector/glasses/frame`.
