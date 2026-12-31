@@ -74,4 +74,7 @@
     <string name="phone_speech_mic">מיקרופון: %1$s</string>
     <string name="phone_speech_level">עוצמה: %1$s</string>
     <string name="phone_speech_denied">לא ניתנה גישה למיקרופון.</string>
+    <string name="phone_speech_agent_off">שליחה לסוכן Wellin: כבוי</string>
+    <string name="phone_speech_agent_on">שליחה לסוכן Wellin: פועל</string>
+    <string name="phone_speech_agent_waiting">(כרטיס מחכה לך ב-Wellin)</string>
 </resources>

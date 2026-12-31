@@ -74,4 +74,7 @@
     <string name="phone_speech_mic">mic: %1$s</string>
     <string name="phone_speech_level">level: %1$s</string>
     <string name="phone_speech_denied">Microphone access was not granted.</string>
+    <string name="phone_speech_agent_off">Send to the Wellin agent: off</string>
+    <string name="phone_speech_agent_on">Send to the Wellin agent: ON</string>
+    <string name="phone_speech_agent_waiting">(a card waits for you in Wellin)</string>
 </resources>

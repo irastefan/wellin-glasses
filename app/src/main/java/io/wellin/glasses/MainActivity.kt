@@ -75,6 +75,7 @@ class MainActivity : ComponentActivity() {
   private lateinit var speechError: TextView
   private lateinit var phoneToggle: Button
   private lateinit var phoneMode: Button
+  private lateinit var phoneAgent: Button
   private lateinit var phoneStatus: TextView
   private lateinit var phonePartial: TextView
   private lateinit var phoneLog: TextView
@@ -329,7 +330,19 @@ class MainActivity : ComponentActivity() {
             getString(R.string.phone_speech_level, "█".repeat(p.level / 10).padEnd(10, '░'))
     phonePartial.text = p.partial?.let { "… $it" }.orEmpty()
     phonePartial.visibility = if (p.on && !p.partial.isNullOrEmpty()) View.VISIBLE else View.GONE
-    phoneLog.text = if (p.lines.isEmpty()) getString(R.string.speech_empty) else p.lines.joinToString("\n") { "> $it" }
+    phoneAgent.text = getString(if (p.toAgent) R.string.phone_speech_agent_on else R.string.phone_speech_agent_off)
+    phoneLog.text =
+        if (p.lines.isEmpty()) getString(R.string.speech_empty)
+        else
+            p.lines.joinToString("\n") { line ->
+              val reply =
+                  when {
+                    line.reply == null -> ""
+                    line.reply.startsWith("⏸") -> "\n   " + line.reply.trim() + " " + getString(R.string.phone_speech_agent_waiting)
+                    else -> "\n   " + line.reply
+                  }
+              "> ${line.text}$reply"
+            }
     phoneLog.visibility = if (p.on || p.lines.isNotEmpty()) View.VISIBLE else View.GONE
     phoneError.text = p.error.orEmpty()
     phoneError.visibility = if (p.error.isNullOrEmpty()) View.GONE else View.VISIBLE
@@ -715,6 +728,9 @@ class MainActivity : ComponentActivity() {
       phoneToggle = button(R.string.speech_start, filled = true) { setPhoneSpeech(!PhoneSpeech.status.value.on) }
       phoneMode = button(R.string.phone_speech_mode_feed, filled = false) {
         PhoneSpeech.setFeed(this@MainActivity, !PhoneSpeech.status.value.feed)
+      }
+      phoneAgent = button(R.string.phone_speech_agent_off, filled = false) {
+        PhoneSpeech.setToAgent(!PhoneSpeech.status.value.toAgent)
       }
       phoneStatus = text(12f, color = Ui.MUTED, top = 12)
       phonePartial = text(14f, color = Ui.AMBER, top = 10)

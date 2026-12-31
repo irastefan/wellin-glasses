@@ -74,4 +74,7 @@
     <string name="phone_speech_mic">микрофон: %1$s</string>
     <string name="phone_speech_level">уровень: %1$s</string>
     <string name="phone_speech_denied">Доступ к микрофону не выдан.</string>
+    <string name="phone_speech_agent_off">Отправлять агенту Wellin: выкл</string>
+    <string name="phone_speech_agent_on">Отправлять агенту Wellin: ВКЛ</string>
+    <string name="phone_speech_agent_waiting">(карточка ждёт вас в Wellin)</string>
 </resources>
