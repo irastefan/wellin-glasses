@@ -56,6 +56,15 @@
             </intent-filter>
         </activity>
 
+        <!-- See-through: asks the system to show the assistant, then closes. -->
+        <activity
+            android:name=".AssistActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <activity
             android:name=".LoginActivity"
             android:exported="false"

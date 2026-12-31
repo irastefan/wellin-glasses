@@ -16,6 +16,7 @@ import android.view.KeyEvent
  */
 object AssistantLauncher {
   enum class Method(val label: String) {
+    SHOW_ASSIST("7 · system assist, like the side button"),
     VOICE_COMMAND("1 · VOICE_COMMAND"),
     ASSIST("2 · ASSIST"),
     VOICE_ASSIST("3 · VOICE_ASSIST"),
@@ -48,6 +49,10 @@ object AssistantLauncher {
     val result =
         try {
           when (method) {
+            Method.SHOW_ASSIST -> {
+              context.startActivity(Intent(context, AssistActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+              "asked the system…"
+            }
             Method.VOICE_COMMAND -> start(context, Intent(Intent.ACTION_VOICE_COMMAND), pkg)
             Method.ASSIST -> start(context, Intent(Intent.ACTION_ASSIST), pkg)
             Method.VOICE_ASSIST -> start(context, Intent("android.intent.action.VOICE_ASSIST"), pkg)

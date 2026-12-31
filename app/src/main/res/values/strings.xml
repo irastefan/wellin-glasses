@@ -82,7 +82,7 @@
     <string name="voice_notification_title">Listening through the glasses</string>
     <string name="voice_notification_text">Speech from the microphone of the glasses is turned into text</string>
     <string name="assistant_title">Assistant launch test</string>
-    <string name="assistant_hint">Opens the voice assistant of the phone (the one set as the digital assistant app), like the side button. Six ways: try each with the button, then switch the phrase on. With listening on, say «Привет, Клод».</string>
+    <string name="assistant_hint">Opens the voice assistant of the phone (the one set as the digital assistant app), like the side button. Seven ways: try each with the button, then switch the phrase on. With listening on, say «Привет, Клод».</string>
     <string name="assistant_method">Way: %1$s</string>
     <string name="assistant_launch">Open the assistant now</string>
     <string name="assistant_wake_off">«Привет, Клод» opens it: off</string>

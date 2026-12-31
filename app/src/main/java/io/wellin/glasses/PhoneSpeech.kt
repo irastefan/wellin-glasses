@@ -43,7 +43,7 @@ data class PhoneSpeechStatus(
     val agentMode: PhoneSpeech.AgentMode = PhoneSpeech.AgentMode.OFF,
     /** "Привет, Клод" opens the phone's voice assistant. */
     val wake: Boolean = false,
-    val method: AssistantLauncher.Method = AssistantLauncher.Method.VOICE_COMMAND,
+    val method: AssistantLauncher.Method = AssistantLauncher.Method.SHOW_ASSIST,
     /** Listening is put down while the assistant (or another app) uses the microphone. */
     val paused: Boolean = false,
     /** What the last try to open the assistant did. */
@@ -124,6 +124,9 @@ object PhoneSpeech {
 
   @Volatile private var paused = false
   private var lastWakeAt = 0L
+
+  /** A late answer to the last try (the system's reply to "show the assistant"). */
+  fun noteLaunch(result: String) = _status.update { it.copy(launchResult = "${it.method.label}: $result") }
 
   private fun pause() {
     paused = true

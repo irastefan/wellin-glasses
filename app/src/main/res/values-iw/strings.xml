@@ -82,7 +82,7 @@
     <string name="voice_notification_title">מקשיב דרך המשקפיים</string>
     <string name="voice_notification_text">הדיבור ממיקרופון המשקפיים הופך לטקסט</string>
     <string name="assistant_title">בדיקת הפעלת העוזר</string>
-    <string name="assistant_hint">פותח את העוזר הקולי של הטלפון (זה שהוגדר כעוזר הדיגיטלי), כמו הלחצן הצדדי. שש דרכים: נסו כל אחת בלחצן, ואז הפעילו את המשפט. כשההקשבה פועלת, אמרו «Привет, Клод».</string>
+    <string name="assistant_hint">פותח את העוזר הקולי של הטלפון (זה שהוגדר כעוזר הדיגיטלי), כמו הלחצן הצדדי. שבע דרכים: נסו כל אחת בלחצן, ואז הפעילו את המשפט. כשההקשבה פועלת, אמרו «Привет, Клод».</string>
     <string name="assistant_method">דרך: %1$s</string>
     <string name="assistant_launch">לפתוח את העוזר עכשיו</string>
     <string name="assistant_wake_off">«Привет, Клод» פותח: כבוי</string>
