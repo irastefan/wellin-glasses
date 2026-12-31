@@ -60,7 +60,7 @@ data class PhoneSpeechStatus(
  * - direct: the Bluetooth microphone is made the phone's call microphone and the recognizer listens
  *   by itself.
  *
- * A test: it runs only while the screen is open. Call everything from the main thread.
+ * [VoiceService] keeps it going with the phone locked. Call everything from the main thread.
  */
 object PhoneSpeech {
   /** OFF: nothing is sent. WORD: only phrases that start with "Велин". ALL: every phrase. */
@@ -99,13 +99,13 @@ object PhoneSpeech {
 
   fun nextAgentMode() {
     conversationId = null
-    _status.update { it.copy(agentMode = AgentMode.entries[(it.agentMode.ordinal + 1) % AgentMode.entries.size]) }
+    _status.update { it.copy(agentMode = AgentMode.values().let { all -> all[(it.agentMode.ordinal + 1) % all.size] }) }
   }
 
   fun setWake(on: Boolean) = _status.update { it.copy(wake = on) }
 
   fun nextMethod() {
-    val all = AssistantLauncher.Method.entries
+    val all = AssistantLauncher.Method.values()
     _status.update { it.copy(method = all[(it.method.ordinal + 1) % all.size]) }
   }
 
@@ -468,8 +468,7 @@ object PhoneSpeech {
                 lines = if (text.isBlank()) it.lines else (listOf(PhoneSpeechLine(id, text + percent)) + it.lines).take(LINES),
             )
           }
-          if (text.isBlank() || wakeIfAsked(text)) return
-          forAgent(text)?.let { sendToAgent(id, it) }
+          if (text.isNotBlank() && !wakeIfAsked(text)) forAgent(text)?.let { sendToAgent(id, it) }
           again(RESTART_MS)
         }
 
