@@ -33,7 +33,7 @@ and the same connector** as the main app; nothing in the backend is specific to 
   (`POST /agent/jobs`, `context.source = glasses-voice`) and shows its answer under the phrase. Whether a
   change is applied at once or waits as a card in Wellin follows the account's "Auto-confirm actions".
 - **Assistant launch test**: opens the phone's digital assistant (e.g. Claude) the way the side button
-  does, six ways (`VOICE_COMMAND`, `ASSIST`, `VOICE_ASSIST`, `VOICE_SEARCH_HANDS_FREE`, the assistant's
+  does, seven ways (`Activity.showAssist` from a see-through activity, which is what the side button does; `VOICE_COMMAND`, `ASSIST`, `VOICE_ASSIST`, `VOICE_SEARCH_HANDS_FREE`, the assistant's
   launcher, a headset long press). A button tries the chosen way; with the phrase on, saying
   «Привет, Клод» into the glasses does. Listening lets go of the microphone and returns when no app is
   recording. Opening from the background needs "Display over other apps".

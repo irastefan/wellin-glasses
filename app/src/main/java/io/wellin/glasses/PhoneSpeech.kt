@@ -43,7 +43,7 @@ data class PhoneSpeechStatus(
     val agentMode: PhoneSpeech.AgentMode = PhoneSpeech.AgentMode.OFF,
     /** "Привет, Клод" opens the phone's voice assistant. */
     val wake: Boolean = false,
-    val method: AssistantLauncher.Method = AssistantLauncher.Method.VOICE_COMMAND,
+    val method: AssistantLauncher.Method = AssistantLauncher.Method.SHOW_ASSIST,
     /** Listening is put down while the assistant (or another app) uses the microphone. */
     val paused: Boolean = false,
     /** What the last try to open the assistant did. */
@@ -68,7 +68,7 @@ object PhoneSpeech {
 
   const val LANGUAGE = "ru-RU"
   /** "Велин, …" (however the recognizer spells it): the rest of the phrase goes to the agent. */
-  private val AGENT_WORD = Regex("^\\s*(в[еэ]лл?[иеэ]н[а-яё]*|wel+in[a-z]*)[\\s,.!:—-]*", RegexOption.IGNORE_CASE)
+  private val AGENT_WORD = Regex("^\\s*([вб][еэ]лл?[иеэы]н[а-яё]*|wh?[ae]l+[ie]n[a-z]*|well\\s+in)[\\s,.!:—-]*", RegexOption.IGNORE_CASE)
   /** "Привет, Клод" / "Эй, Клод" / "Окей, Клод". */
   private val WAKE_PHRASE =
       Regex("(?<![а-яёa-z])(привет|эй|хей|окей|ок|hey|hi|ok)[\\s,.!]*(кло[дт][а-яё]*|клауд[а-яё]*|claude)", RegexOption.IGNORE_CASE)
@@ -125,6 +125,9 @@ object PhoneSpeech {
   @Volatile private var paused = false
   private var lastWakeAt = 0L
 
+  /** A late answer to the last try (the system's reply to "show the assistant"). */
+  fun noteLaunch(result: String) = _status.update { it.copy(launchResult = "${it.method.label}: $result") }
+
   private fun pause() {
     paused = true
     main.removeCallbacksAndMessages(null)
@@ -162,12 +165,19 @@ object PhoneSpeech {
     return true
   }
 
-  /** What to send to the agent for this phrase under the current mode, or null. */
-  private fun forAgent(text: String): String? =
+  /**
+   * What to send to the agent for this phrase under the current mode, or null. [heard] is every way
+   * the recognizer could read the phrase, best first: "Велин" is not a word it knows, so the best
+   * reading often has "Белин" or worse, and a later one may have it right.
+   */
+  private fun forAgent(heard: List<String>): String? =
       when (_status.value.agentMode) {
         AgentMode.OFF -> null
-        AgentMode.ALL -> text
-        AgentMode.WORD -> AGENT_WORD.find(text)?.let { text.substring(it.range.last + 1).trim() }?.takeIf { it.isNotEmpty() }
+        AgentMode.ALL -> heard.firstOrNull()
+        AgentMode.WORD ->
+            heard.firstNotNullOfOrNull { text ->
+              AGENT_WORD.find(text)?.let { text.substring(it.range.last + 1).trim() }?.takeIf { it.isNotEmpty() }
+            }
       }
 
   private fun sendToAgent(lineId: Long, phrase: String) {
@@ -392,7 +402,12 @@ object PhoneSpeech {
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, LANGUAGE)
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
             .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, ctx.packageName)
+    // Words the recognizer should expect (Android 13+; a service may ignore it).
+    if (Build.VERSION.SDK_INT >= 33) {
+      intent.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, arrayListOf("Велин", "Клод"))
+    }
     if (_status.value.feed && Build.VERSION.SDK_INT >= 33) {
       try {
         closePipe()
@@ -459,10 +474,11 @@ object PhoneSpeech {
         }
 
         override fun onResults(results: Bundle?) {
-          val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+          val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty().filter { it.isNotBlank() }
+          val text = heard.firstOrNull().orEmpty()
           val score = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)?.firstOrNull()
           val percent = if (score != null && score >= 0f) " (${(score * 100).toInt()}%)" else ""
-          Log.i(TAG, "phone speech final$percent: $text")
+          Log.i(TAG, "phone speech final$percent: $text" + if (heard.size > 1) " | also: " + heard.drop(1).joinToString(" | ") else "")
           val id = nextLineId++
           _status.update {
             it.copy(
@@ -471,7 +487,7 @@ object PhoneSpeech {
                 lines = if (text.isBlank()) it.lines else (listOf(PhoneSpeechLine(id, text + percent)) + it.lines).take(LINES),
             )
           }
-          if (text.isNotBlank() && !wakeIfAsked(text)) forAgent(text)?.let { sendToAgent(id, it) }
+          if (text.isNotBlank() && heard.none { wakeIfAsked(it) }) forAgent(heard)?.let { sendToAgent(id, it) }
           again(RESTART_MS)
         }
 
